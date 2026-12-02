@@ -79,18 +79,13 @@ public static class GuestAddressRules
     }
 
     /// <summary>
-    /// True only for the one move outcome that may ask a guest for a new address: the switch actually
-    /// changed under it.
-    ///
-    /// <para>Asked through this method rather than compared inline, for the reason
-    /// <see cref="SwitchUplinkRules.HasNoConnectionOut"/> exists: a call site that writes
-    /// <c>outcome != SwitchMoveOutcome.Failed</c> folds in
-    /// <see cref="SwitchMoveOutcome.AlreadyThere"/>, and the app starts bouncing the network of every
-    /// machine that was already where it belongs on every evaluation — the exact no-op the skip guard in
-    /// <c>HyperVManager.ApplySwitchCore</c> exists to prevent.</para>
+    /// True when the machine is on the switch; <see cref="ShouldCycleLink"/> decides whether it is bounced.
     /// </summary>
     public static bool ShouldRenewAfter(SwitchMoveOutcome outcome) =>
-        outcome == SwitchMoveOutcome.Moved;
+        outcome is SwitchMoveOutcome.Moved or SwitchMoveOutcome.AlreadyThere;
+
+    /// <summary>An unknown verdict gives a renewal nothing to wait for, so only a foreign address is cycled.</summary>
+    public static bool ShouldCycleLink(GuestAddressFit fit) => fit == GuestAddressFit.Foreign;
 }
 
 /// <summary>

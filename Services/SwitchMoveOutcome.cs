@@ -6,10 +6,9 @@ namespace HyperVManagerTray.Services;
 /// <para><b>Why three names and not a bool.</b> The bool this replaced answered one question — is the
 /// adapter on the requested switch — and both of its true cases arrived spelled the same way. That is
 /// enough for the caller that only reports failures, and not enough for anything that must act on the
-/// change itself: asking a guest for a new address is right after a real move and wrong after a no-op,
-/// where re-cycling the link of a machine that never left its switch would drop a working network for
-/// no reason on every evaluation. <see cref="Helpers.GuestAddressRules.ShouldRenewAfter"/> holds that
-/// rule, and it needs <see cref="Moved"/> and <see cref="AlreadyThere"/> told apart to hold it.</para>
+/// change itself. A stale guest address outlives a move, so
+/// <see cref="Helpers.GuestAddressRules.ShouldRenewAfter"/> accepts both success cases and the address
+/// verdict decides whether the link is cycled.</para>
 ///
 /// <para>Its own file, alongside <see cref="SwitchBindOutcome"/> and for the same reason: pure
 /// vocabulary, so the rule that reads it can be linked into the test assembly without dragging

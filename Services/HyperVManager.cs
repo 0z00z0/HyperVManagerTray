@@ -67,9 +67,7 @@ public sealed class HyperVManager : IDisposable
     /// <paramref name="sw"/></b> — the reconnect could not be performed (switch/VM/NIC not found, or the
     /// WMI modify failed). Before issue #37 this returned <c>void</c> and swallowed every failure into a
     /// log line, so <see cref="NetworkMonitor"/> had no way to tell the UI that a reconnect had failed.
-    /// The two success cases are told apart because the caller acts on them differently: only a real
-    /// <see cref="SwitchMoveOutcome.Moved"/> changed the network under the guest, and only that may lead
-    /// to asking the guest for a new address (see <see cref="SwitchMoveOutcome"/>).</para>
+    /// Both success cases may lead to a guest address renewal (see <see cref="SwitchMoveOutcome"/>).</para>
     /// </summary>
     /// <param name="vm">The VM, found by its VM ID; the name is for the log.</param>
     /// <param name="nicId">The adapter's ID, or null for the VM's only adapter.</param>

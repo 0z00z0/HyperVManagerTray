@@ -476,8 +476,7 @@ public sealed class NetworkMonitor : IDisposable
                 move: async () =>
                 {
                     var o = await _hyperV.ApplySwitchAsync(vm.Ref, vm.NicId, sw);
-                    // A machine the override found already on this switch has not changed network, so it
-                    // is not asked for a new address — the same rule the apply pass follows.
+                    // The same rule the apply pass follows.
                     moved = GuestAddressRules.ShouldRenewAfter(o);
                     return o != SwitchMoveOutcome.Failed;
                 });
@@ -556,10 +555,8 @@ public sealed class NetworkMonitor : IDisposable
     private readonly ConcurrentDictionary<string, byte> _renewing = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Asks a machine for a new address after a move made outside an apply pass actually changed its
-    /// switch — the dashboard's Connect button puts a machine on the applied switch on its way to opening
-    /// a console, and that is a move like any other. Does nothing for the other two outcomes, or before
-    /// any outcome has been applied, since the address would then have nothing to be judged against.
+    /// Renewal after the dashboard's Connect move. Nothing after a failed move or before any outcome is
+    /// applied, since the address would then have nothing to be judged against.
     /// </summary>
     public void RenewAddressAfterMove(VmTarget vm, SwitchMoveOutcome outcome)
     {
@@ -568,7 +565,7 @@ public sealed class NetworkMonitor : IDisposable
     }
 
     /// <summary>
-    /// Asks a machine for a new address after its switch has actually changed. Returns at once; the work
+    /// Asks a machine whose address belongs to another network for a new one. Returns at once; the work
     /// runs on the thread pool, because an apply pass must not wait out a guest's address client.
     /// </summary>
     /// <param name="vm">The managed machine, by ID, with the adapter to cycle.</param>
@@ -578,7 +575,6 @@ public sealed class NetworkMonitor : IDisposable
     {
         if (_disposing || string.IsNullOrWhiteSpace(vm.Id)) return;
         if (!_renewing.TryAdd(vm.Id, 0)) return;
-        _vm.SetAddressRenewing(vm.Id, true);
 
         _ = Task.Run(async () =>
         {
@@ -598,6 +594,18 @@ public sealed class NetworkMonitor : IDisposable
 
     private async Task RunAddressRenewalAsync(VmTarget vm, MatchResult applied)
     {
+        // Read afresh: the cached switch may still be the one the machine has just left.
+        _vm.InvalidateSwitchCache();
+        await _vm.RefreshOnceAsync().ConfigureAwait(false);
+        var fit = AddressFit(vm.Id, applied);
+        if (!GuestAddressRules.ShouldCycleLink(fit))
+        {
+            _logger.LogDebug("Address renewal: VM '{Vm}' on switch '{Switch}' not cycled — address verdict {Fit}",
+                vm.Ref.Shown, applied.SwitchName, fit);
+            return;
+        }
+        _vm.SetAddressRenewing(vm.Id, true);
+
         for (int attempt = 1; attempt <= RenewalAttempts; attempt++)
         {
             if (_disposing) return;
@@ -867,9 +875,7 @@ public sealed class NetworkMonitor : IDisposable
         // what the icon, tooltip and dashboard render.
         result = result with { ApplyStatus = status, FailedVms = failedVms, UserInitiated = userInitiated };
 
-        // Only the machines whose switch actually changed under them are asked for a new address, and
-        // only once the outcome is stamped, so the wait below compares against the network this pass
-        // settled on rather than the one it started from.
+        // Only once the outcome is stamped, so the renewal judges against the network this pass settled on.
         foreach (var moved in movedVms) BeginAddressRenewal(moved, result);
 
         // Autostart, service stops and bridge-lost actions all schedule work that outlives this pass.

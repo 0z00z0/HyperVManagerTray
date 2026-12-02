@@ -103,14 +103,12 @@ public class GuestAddressRulesTests
 
     // ── When a machine may be asked for a new address ────────────────────────────
 
-    /// <summary>The whole point of splitting the move outcome three ways: a machine that was already on
-    /// the switch has not changed network, and cycling its link would drop a working connection on every
-    /// evaluation.</summary>
+    /// <summary>A machine already on its switch may still hold an address from a network it left.</summary>
     [Theory]
     [InlineData(SwitchMoveOutcome.Moved,        true)]
-    [InlineData(SwitchMoveOutcome.AlreadyThere, false)]
+    [InlineData(SwitchMoveOutcome.AlreadyThere, true)]
     [InlineData(SwitchMoveOutcome.Failed,       false)]
-    public void OnlyARealMoveMayAskForANewAddress(SwitchMoveOutcome outcome, bool expected) =>
+    public void AMachineOnItsSwitchMayAskForANewAddress(SwitchMoveOutcome outcome, bool expected) =>
         Assert.Equal(expected, GuestAddressRules.ShouldRenewAfter(outcome));
 
     // ── What the card shows ──────────────────────────────────────────────────────

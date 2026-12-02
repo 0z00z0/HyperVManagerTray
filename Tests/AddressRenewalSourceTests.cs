@@ -5,17 +5,16 @@ using Xunit;
 namespace HyperVManagerTray.Tests;
 
 /// <summary>
-/// Guards the one rule that keeps the link cycle from becoming a hazard: a machine's network is only
-/// ever bounced after its switch has actually changed under it.
+/// Guards the rules that keep the link cycle from becoming a hazard: a machine's network is only
+/// bounced once it is on its switch and its address is known to belong to another network.
 ///
 /// <para><c>Services\NetworkMonitor.cs</c> composes <c>HyperVManager</c>, <c>VmService</c> and the live
 /// <c>NetworkChange</c> events, so it is deliberately not linked into this runtime-free test assembly
 /// (see the csproj's link list) and no behavioural test can reach these call sites. The decision itself
 /// — <c>GuestAddressRules.ShouldRenewAfter</c> — is pure and tested directly in
 /// <see cref="GuestAddressRulesTests"/>; what cannot be reached that way is whether the call sites
-/// actually ask it. Dropping the question at either site makes every evaluation cycle the link of a
-/// machine that never moved, which is a real network drop on a running machine and leaves every other
-/// test in the suite green. Same instrument, and the same limits, as
+/// actually ask it. Dropping the question at either site starts renewals after failed moves and leaves
+/// every other test in the suite green. Same instrument, and the same limits, as
 /// <see cref="NetworkMonitorSourceTests"/>.</para>
 /// </summary>
 public class AddressRenewalSourceTests
@@ -45,17 +44,15 @@ public class AddressRenewalSourceTests
         return code[start..end];
     }
 
-    /// <summary>The apply pass moves every VM the rule targets; only the ones that actually moved are
-    /// collected for a renewal.</summary>
+    /// <summary>The apply pass asks the renewal rule for every VM the rule targets.</summary>
     [Fact]
-    public void ApplyPass_CollectsOnlyMachinesThatActuallyMoved()
+    public void ApplyPass_AsksTheRenewalRule()
     {
         var body = Between(Monitor(), "var moved = await _hyperV.ApplySwitchAsync", "var status = NetworkStatusUi.Classify");
         Assert.Contains("GuestAddressRules.ShouldRenewAfter(moved)", body);
     }
 
-    /// <summary>The manual override asks the same question: a machine the override found already on the
-    /// chosen switch has not changed network.</summary>
+    /// <summary>The manual override asks the same question.</summary>
     [Fact]
     public void ManualOverride_AsksTheSameQuestion()
     {
