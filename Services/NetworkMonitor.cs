@@ -76,6 +76,17 @@ public sealed class NetworkMonitor : IDisposable
     /// or null if nothing has been applied yet.</summary>
     public MatchResult? LastApplied => _lastApplied;
 
+    /// <summary>True when a pass starts, false when it ends, on a background thread.</summary>
+    public event Action<bool>? CheckRunning;
+
+    private long _lastCheckedTicks;   // a long, so a reader on another thread never sees it torn
+
+    public DateTime? LastCheckedAt => Interlocked.Read(ref _lastCheckedTicks) is var t and > 0
+        ? new DateTime(t, DateTimeKind.Local) : null;
+
+    // Event-requested passes wait for Start, which runs after the identity migration.
+    private volatile bool _started;
+
     public NetworkMonitor(ConfigManager config, HyperVManager hyperV, VmService vm,
                           HyperVServiceControl services, ILogger<NetworkMonitor> logger, ILogger powerLog)
     {
@@ -95,10 +106,40 @@ public sealed class NetworkMonitor : IDisposable
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
         _config.ConfigReloaded += OnConfigReloaded;
+        _vm.OperationProgress += OnVmOperationProgress;
     }
 
     /// <summary>Triggers an immediate first evaluation (called once at startup).</summary>
-    public void Start() => Schedule(0);
+    public void Start()
+    {
+        _started = true;
+        Schedule(0);
+    }
+
+    /// <summary>One debounced pass: vmms coming back need not raise any network event.</summary>
+    public void RequestPass()
+    {
+        if (!_started || _disposing) return;
+        try { Schedule(1500); }
+        catch (ObjectDisposedException) { }
+    }
+
+    // A VM mid-transition refuses a move; retry once per finished operation while a failure shows.
+    private void OnVmOperationProgress(VmOperationProgress p)
+    {
+        if (p.Phase is not (VmOpPhase.Succeeded or VmOpPhase.Failed)) return;
+        if (_lastApplied is not { } last || !NetworkStatusUi.IsFailure(last.ApplyStatus)) return;
+        _logger.LogInformation("VM '{Vm}' finished {Kind} while the last pass failed — re-evaluating", p.VmName, p.Kind);
+        RequestPass();
+    }
+
+    private void RaiseCheckRunning(bool running)
+    {
+        if (!running) Interlocked.Exchange(ref _lastCheckedTicks, DateTime.Now.Ticks);
+        if (_disposing) return;
+        try { CheckRunning?.Invoke(running); }
+        catch (Exception ex) { _logger.LogWarning(ex, "A check-running handler failed"); }
+    }
 
     /// <summary>
     /// A config reload re-evaluates ONLY when it moved something this monitor acts on — the rules, the
@@ -181,6 +222,7 @@ public sealed class NetworkMonitor : IDisposable
             return;
         }
 
+        RaiseCheckRunning(true);
         try
         {
             do
@@ -267,6 +309,7 @@ public sealed class NetworkMonitor : IDisposable
             // takes as fatal and kills the process. Every wait site already tolerates the same disposal.
             try { _evalLock.Release(); }
             catch (ObjectDisposedException) { }
+            RaiseCheckRunning(false);
         }
     }
 
@@ -286,6 +329,7 @@ public sealed class NetworkMonitor : IDisposable
         catch (ObjectDisposedException) { return null; }
         if (!acquired) return null;
 
+        RaiseCheckRunning(true);
         try
         {
             ThrowIfDisposing();
@@ -327,6 +371,7 @@ public sealed class NetworkMonitor : IDisposable
             // Same disposal race as OnDebounceElapsed — see the note there.
             try { _evalLock.Release(); }
             catch (ObjectDisposedException) { }
+            RaiseCheckRunning(false);
             RunDeferredPass();
         }
     }
@@ -1189,6 +1234,7 @@ public sealed class NetworkMonitor : IDisposable
         // Unsubscribing keeps a disposed monitor from staying alive through ConfigManager's event, and from
         // arming a disposed timer when a config write lands during shutdown.
         _config.ConfigReloaded -= OnConfigReloaded;
+        _vm.OperationProgress -= OnVmOperationProgress;
         _debounceTimer.Dispose();
         _cardRetryTimer.Dispose();
 

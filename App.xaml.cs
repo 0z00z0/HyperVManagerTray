@@ -832,7 +832,12 @@ public partial class App : Application
             _vm?.SetServiceAvailable(state == Models.HyperVServiceState.Running);
         // A host that could not be read at start-up can be now: names left waiting get their identifiers.
         if (kind == Models.HyperVServiceKind.VirtualMachineManagement && state == Models.HyperVServiceState.Running)
-            _ = Task.Run(RunIdentityMigration);
+            _ = Task.Run(() =>
+            {
+                RunIdentityMigration();
+                // The switches return with vmms, whoever started it; the last pass may have failed without them.
+                _monitor?.RequestPass();
+            });
         PostTooltipFromCaches();
     }
 

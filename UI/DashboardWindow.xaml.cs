@@ -4,7 +4,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using System.Globalization;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using HyperVManagerTray.Helpers;
@@ -60,6 +62,14 @@ public sealed partial class DashboardWindow : Window
     // TrayMenu.ShowSettings (issue #79) — reuses its exact singleton guard/construction path rather
     // than opening a second SettingsWindow.
     private readonly Action _showSettings;
+    private readonly NetworkActions _network;   // the tray's "Re-check network now", shared
+
+    // One full turn at least, so a check that takes milliseconds is still seen.
+    private static readonly TimeSpan MinSpin = TimeSpan.FromSeconds(1);
+    private readonly Storyboard _spin = new() { RepeatBehavior = RepeatBehavior.Forever };
+    private bool _checkRunning;
+    private bool _spinning;
+    private DateTime _spinStartedUtc;
 
     private IReadOnlyList<VmStatus> _latest = [];
     // In-flight/failed power-op message per VM, overlaid on the card's state label (optimistic
@@ -133,16 +143,24 @@ public sealed partial class DashboardWindow : Window
         _notify       = notify;
         _showSettings = openSettings;
         _serviceActions = new HyperVServiceActions(services, notify);
+        _network        = new NetworkActions(config, monitor, hyperV, notify);
 
         InitializeComponent();
         TitleText.Text = AppInfo.Name;   // issue #42 — never the MMC snap-in's name
         ConfigureWindowChrome();
         BuildServiceRows();
 
+        var turn = new DoubleAnimation { From = 0, To = 360, Duration = new Duration(MinSpin) };
+        Storyboard.SetTarget(turn, RecheckRotation);
+        Storyboard.SetTargetProperty(turn, "Angle");
+        _spin.Children.Add(turn);
+        UpdateRecheck();
+
         _vm.StatusesChanged   += OnVmStatusesChanged;
         _vm.OperationProgress += OnVmOperationProgress;
         _vm.AddressRenewalChanged += OnAddressRenewalChanged;
         _services.StateChanged += OnServiceStateChanged;
+        _monitor.CheckRunning += OnCheckRunning;
 
         // A move to a monitor with another scale needs the icon at that monitor's pixel size.
         Root.Loaded += (_, _) => Root.XamlRoot.Changed += (_, _) => PaintStatusIcon();
@@ -155,6 +173,7 @@ public sealed partial class DashboardWindow : Window
             _vm.OperationProgress -= OnVmOperationProgress;
             _vm.AddressRenewalChanged -= OnAddressRenewalChanged;
             _services.StateChanged -= OnServiceStateChanged;
+            _monitor.CheckRunning -= OnCheckRunning;
         };
     }
 
@@ -176,6 +195,7 @@ public sealed partial class DashboardWindow : Window
         ResizeAndPlace();
         AppWindow.Show();
         PaintStatusIcon();
+        UpdateRecheck();
         Activate();
     }
 
@@ -220,6 +240,8 @@ public sealed partial class DashboardWindow : Window
         _hiddenAtUtc  = DateTime.UtcNow;
         _hiddenCursor = NativeMethods.GetCursorPosition();
         AppWindow.Hide();
+        _spinning = false;
+        _spin.Stop();
     }
 
     /// <summary>Settings cog (issue #79) — hands off to TrayMenu.ShowSettings's own singleton guard.</summary>
@@ -227,6 +249,54 @@ public sealed partial class DashboardWindow : Window
     {
         UiActivityLog.Logger.LogInformation("Dashboard: Settings");
         _showSettings();
+    }
+
+    private void OnRecheckButton(object sender, RoutedEventArgs e)
+    {
+        UiActivityLog.Logger.LogInformation("Dashboard: Re-check network now");
+        _ = _network.ReCheckNetworkAsync();
+    }
+
+    /// <summary><see cref="NetworkMonitor.CheckRunning"/> (background thread).</summary>
+    private void OnCheckRunning(bool running) => DispatcherQueue.TryEnqueue(() =>
+    {
+        _checkRunning = running;
+        UpdateRecheck();
+    });
+
+    /// <summary>Hover text and accessible name with the last check's time; spins only while shown.</summary>
+    private void UpdateRecheck()
+    {
+        var text = "Re-check network";
+        if (_monitor.LastCheckedAt is { } at)
+        {
+            var culture = CultureInfo.CurrentCulture;
+            var time = at.ToString("HH:mm:ss", culture);   // HH: 24-hour; ':' takes the culture's separator
+            text += at.Date == DateTime.Today
+                ? $" · last check {time}"
+                : $" · last check {at.ToString("d", culture)} {time}";
+        }
+        ToolTipService.SetToolTip(RecheckButton, text);
+        AutomationProperties.SetName(RecheckButton, text);
+
+        bool spin = _checkRunning && !_priming && AppWindow.IsVisible;
+        if (spin && !_spinning)
+        {
+            _spinning = true;
+            _spinStartedUtc = DateTime.UtcNow;
+            _spin.Begin();
+        }
+        else if (!spin && _spinning)
+        {
+            var left = MinSpin - (DateTime.UtcNow - _spinStartedUtc);
+            if (left > TimeSpan.Zero && AppWindow.IsVisible)
+                _ = Task.Delay(left).ContinueWith(_ => DispatcherQueue.TryEnqueue(UpdateRecheck), TaskScheduler.Default);
+            else
+            {
+                _spinning = false;
+                _spin.Stop();
+            }
+        }
     }
 
     private void SubscribeMetricsIfNeeded()

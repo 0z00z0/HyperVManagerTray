@@ -84,7 +84,25 @@
 
             <!-- HOST NETWORK card -->
             <StackPanel Spacing="6">
-                <TextBlock Text="HOST NETWORK" Style="{StaticResource SectionLabelStyle}"/>
+                <Grid>
+                    <TextBlock Text="HOST NETWORK" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center"/>
+                    <!-- Negative vertical margins keep the click target from growing the heading line. -->
+                    <HyperlinkButton x:Name="RecheckButton"
+                                     HorizontalAlignment="Right" VerticalAlignment="Center"
+                                     HorizontalContentAlignment="Right"
+                                     Width="24" Height="22" Margin="0,-6,0,-6" Padding="0"
+                                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                     ToolTipService.ToolTip="Re-check network"
+                                     AutomationProperties.Name="Re-check network"
+                                     Click="OnRecheckButton">
+                        <FontIcon x:Name="RecheckIcon" FontFamily="Segoe Fluent Icons" Glyph="&#xE895;" FontSize="11"
+                                  RenderTransformOrigin="0.5,0.5">
+                            <FontIcon.RenderTransform>
+                                <RotateTransform x:Name="RecheckRotation"/>
+                            </FontIcon.RenderTransform>
+                        </FontIcon>
+                    </HyperlinkButton>
+                </Grid>
                 <Border CornerRadius="6" Padding="10,8,10,8"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
