@@ -1,4 +1,7 @@
-# Hyper-V Manager Tray
+<div align="center">
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="images/title-dark.png"><img src="images/title-light.png" width="640" alt="Hyper-V Manager Tray"></picture></h1>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset="images/slogan-dark.png"><img src="images/slogan-light.png" width="580" alt="Hyper-V virtual machines on the right network, from the tray"></picture></p>
+</div>
 
 A Windows system-tray application that automatically connects your Hyper-V virtual machine to the correct virtual network switch based on which physical network the host is connected to.
 
