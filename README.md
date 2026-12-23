@@ -4,7 +4,7 @@
 <p><sub><a href="https://0z0.xyz/hypervmanagertray/">More about Hyper-V Manager Tray on 0z0.xyz</a></sub></p>
 </div>
 
-A Windows system-tray application that automatically connects your Hyper-V virtual machine to the correct virtual network switch based on which physical network the host is connected to.
+A Windows system-tray application that keeps Hyper-V virtual machines on the right network as the computer moves between networks: it recognises the network the host is on and connects the chosen machines to the matching virtual switch, with a dashboard for their state and power.
 
 > ### 🤖 100% vibe coded
 > This project was written **entirely** by an AI agent ([Claude](https://www.anthropic.com/claude), via Claude Code) through conversational prompts — design, implementation, debugging, deployment scripts, and this README. No line of the source was hand-written by a human. It's shared as-is, as an experiment in what end-to-end "vibe coding" produces. Read the code with that in mind, and review before relying on it.
@@ -22,14 +22,23 @@ When you move between networks — office LAN, home Wi-Fi, mobile hotspot — th
 
 The app watches for network changes in the background. The moment the host connects to a recognised network, the VM's NIC is automatically reconnected to the right Hyper-V virtual switch. If no rule matches, it falls back to the configured fallback switch (the Hyper-V **Default Switch** on a fresh install). All Hyper-V interaction — switch binding, VM NIC reconnects, VM status and power — goes through the native Hyper-V WMI providers (`root\virtualization\v2`); no PowerShell is involved. When a reconnect or switch bind **fails**, the app says so rather than pretending: the tray icon turns red and a balloon reports what could not be done.
 
-It also includes a **WinUI 3 dashboard** (left-click the tray icon) that shows the live host-network/switch status and a control card per managed VM — state, CPU / memory / VHD-size meters, and power buttons appropriate to the state. A rule can optionally **auto-start** its VMs when its network becomes active. A **Settings window** (right-click → **Settings…**) covers the whole configuration — managed VMs, network rules, fallback, adapter renaming, logging — so nothing requires hand-editing a file (though that stays supported).
+The tray icon shows the outcome: grey while the network is being established, green on the physical network, blue on the fallback, amber when the physical network's switch has no uplink, and red when a change fails. A yellow screen in the icon means a machine is running.
+
+It also includes a **WinUI 3 dashboard** (left-click the tray icon) that shows the live host-network/switch status, the two Hyper-V services with Start and Stop, and a control card per managed VM — state, CPU / memory / VHD-size meters, and power buttons appropriate to the state. A rule can optionally **auto-start** its VMs when its network becomes active, and each managed VM can be paused, saved or shut down after a delay when the bridged network is lost. Status and controls can be handed to **Home Assistant over MQTT** for remote control; it is off until switched on. Updates come from signed releases, and can install on their own while the machine is idle. A **Settings window** (right-click → **Settings…**) covers the whole configuration — managed VMs, network rules, fallback, adapter renaming, remote control, updates, logging — so nothing requires hand-editing a file (though that stays supported).
+
+<p align="center">
+<img src="images/screenshot-dashboard.webp" width="350" alt="The dashboard: host network, the two Hyper-V services, and one running virtual machine with its meters and power buttons">
+<img src="images/screenshot-tray-menu.webp" width="335" alt="The tray menu: Settings, Re-check network now, Override VM switch, Manage VMs, Check for updates, Launch at startup, About and Exit">
+</p>
+<p align="center"><img src="images/screenshot-network-rules.webp" width="720" alt="Settings, Network: three rules that recognise an adapter on a subnet and connect a machine to the Bridged switch, the Default Switch as fallback, and the temporary switch override"></p>
+<p align="center"><img src="images/screenshot-managed-vms.webp" width="720" alt="Settings, Managed VMs: one managed machine with its network adapter and the action for when the bridged network is lost"></p>
 
 ---
 
 ## Requirements
 
 - Windows 11 host with **Hyper-V** enabled
-- The user account must be a member of the **Hyper-V Administrators** group (or run as Administrator)
+- An administrator account: the app always runs elevated, so each start asks for administrator rights unless **Launch at startup** starts it at sign-in
 - The virtual switches your rules and fallback name must exist in Hyper-V Virtual Switch Manager (a fresh install references only the built-in **Default Switch**)
 - To **run** the installed app: the **.NET 11 Desktop Runtime**. The app is published **framework-dependent** — the installer checks for the runtime and offers to install it if missing. The Windows App SDK is bundled, so no separate Windows App Runtime install is needed.
 - To **build** from source: the .NET 11 SDK, and a credential for the studio's GitHub Packages feed, which the shared ZeroZero components restore from and which authenticates every read. Register it once against the user-level NuGet configuration — `dotnet nuget add source https://nuget.pkg.github.com/0z00z0/index.json --name 0z00z0 --username <github-user> --password <token with read:packages> --store-password-in-clear-text` — and every restore on the machine picks it up. No token belongs in this repository. See [Shared components](#shared-components).
@@ -182,10 +191,11 @@ Right-click the tray icon → **Settings…**. Seven sections in a sidebar; ever
 
 | Section | What's there |
 |---|---|
-| **General** | Log level for all of the app's log files |
+| **General** | Log level for all of the app's log files, and **Install updates automatically**: a daily check that installs a new release on its own while the screen is locked or the machine has gone ten minutes untouched |
 | **Managed VMs** | The VMs this app looks after: add one from the host's VMs or remove one, the network adapter each is reconnected through, and an optional action (pause / save / shutdown, after a configurable delay) when the bridged network is lost. Settings that name something not identified on this host are listed here as needing attention |
 | **Network** | The rules editor — add, edit, remove and re-prioritise rules; **Add current network** captures the live adapter's MAC and subnet in one step; the fallback switch and target VMs; the transient per-VM switch override. Each rule can also start or stop each Hyper-V service when it becomes active: a start runs before any VM starts, and a stop waits for the rule's delay, is dropped if the network changes first, saves every running VM on the host before stopping, and is skipped while the rule auto-starts VMs |
 | **Adapters** | Rename a physical adapter. Note this renames the adapter's **description** (what Device Manager, Hyper-V Manager and this app show) — not its Windows connection name/alias. Renaming briefly drops that adapter's connection; only real physical NICs are listed, and a rename can be reset to the factory name |
+| **Remote control (MQTT)** | Publishing to an MQTT server for Home Assistant: on/off, connection status, device name and ID, the server, what to publish, and removing the published device from the server |
 | **Maintenance** | Open `config.json`, open any of the three log files or the logs folder, reload the config from disk (a reload that can't parse says so and changes nothing), re-check the network, repair host networking (for the "host offline but VM online" duplicate-vNIC state after a dock cycle), check for updates |
 | **About** | The same brand/about content as the About window, embedded |
 
@@ -491,7 +501,7 @@ from a slow one by comparing two consecutive opens.
 |---|---|
 | UAC prompt on every launch | Normal — required for Hyper-V access. Enable the tray menu's **Launch at startup** for a prompt-free elevated auto-start. |
 | Status shows "Fallback" on the office LAN | MAC or CIDR in the rule does not match — check `switcher.log` |
-| VM card shows "Unknown" / no CPU·memory meters | The configured VM name doesn't match a VM on the host, or the VM isn't running (only running VMs report metrics) |
+| VM card shows "Unknown" / no CPU·memory meters | The managed VM is no longer found on the host (Settings → Managed VMs lists it as needing attention), or the VM isn't running (only running VMs report metrics) |
 | Tray icon turns red / a balloon reports a failure | A switch bind or VM reconnect failed — commonly the account lacks Hyper-V Administrator rights, or the named switch doesn't exist. Details in `switcher.log`. |
 | Host has no network but the VM does (after a dock cycle) | A duplicate host vNIC — **Settings → Maintenance → Repair host networking** |
 | Dashboard opens blank / `0xC000027B` at startup | The `.pri` resource index isn't next to the exe — re-run the installer or copy the whole publish folder |
