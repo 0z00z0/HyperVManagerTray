@@ -1,10 +1,10 @@
 <div align="center">
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="images/title-dark.png"><img src="images/title-light.png" width="640" alt="Hyper-V Manager Tray"></picture></h1>
-<p><picture><source media="(prefers-color-scheme: dark)" srcset="images/slogan-dark.png"><img src="images/slogan-light.png" width="580" alt="Hyper-V virtual machines on the right network, from the tray"></picture></p>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset="images/slogan-dark.png"><img src="images/slogan-light.png" width="580" alt="Virtual machines switch networks, start automatically"></picture></p>
 <p><sub><a href="https://0z0.xyz/hypervmanagertray/">More about Hyper-V Manager Tray on 0z0.xyz</a></sub></p>
 </div>
 
-A Windows system-tray application that keeps Hyper-V virtual machines on the right network as the computer moves between networks: it recognises the network the host is on and connects the chosen machines to the matching virtual switch, with a dashboard for their state and power.
+A Windows system-tray application that switches Hyper-V virtual machines to the right network as the computer moves between networks, and starts them automatically when a known network appears: it recognises the network the host is on and connects the chosen machines to the matching virtual switch, with a dashboard for their state and power. Controllable over MQTT, for example from Home Assistant.
 
 > ### 🤖 100% vibe coded
 > This project was written **entirely** by an AI agent ([Claude](https://www.anthropic.com/claude), via Claude Code) through conversational prompts — design, implementation, debugging, deployment scripts, and this README. No line of the source was hand-written by a human. It's shared as-is, as an experiment in what end-to-end "vibe coding" produces. Read the code with that in mind, and review before relying on it.
