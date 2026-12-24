@@ -6,9 +6,6 @@
 
 A Windows system-tray application that switches Hyper-V virtual machines to the right network as the computer moves between networks, and starts them automatically when a known network appears: it recognises the network the host is on and connects the chosen machines to the matching virtual switch, with a dashboard for their state and power. Controllable over MQTT, for example from Home Assistant.
 
-> ### 🤖 100% vibe coded
-> This project was written **entirely** by an AI agent ([Claude](https://www.anthropic.com/claude), via Claude Code) through conversational prompts — design, implementation, debugging, deployment scripts, and this README. No line of the source was hand-written by a human. It's shared as-is, as an experiment in what end-to-end "vibe coding" produces. Read the code with that in mind, and review before relying on it.
-
 ---
 
 ## What it does
