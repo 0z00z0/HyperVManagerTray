@@ -29,8 +29,8 @@ internal sealed partial class SettingsWindow
             Text = "Advanced", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 0),
         });
         panel.Children.Add(Description(
-            "Moves a VM to another PC. Lists every VM on this host, managed or not. A VM has to be shut down or "
-            + "saved before it is exported; the app never stops one."));
+            "Moves a VM to another PC, or to a Proxmox server. Lists every VM on this host, managed or not. A VM "
+            + "has to be shut down before it is exported; the app never stops one."));
 
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var normal = status.Foreground;
@@ -66,6 +66,10 @@ internal sealed partial class SettingsWindow
                 export.Click += (_, _) => _ = GuardedAsync($"export {vm.Name}", () => ExportVmAsync(vm));
                 strip.Children.Add(export);
                 buttons.Add(export);
+                var proxmox = new Button { Content = "Export to Proxmox…" };
+                proxmox.Click += (_, _) => _ = GuardedAsync($"export {vm.Name} to Proxmox", () => ExportToProxmoxAsync(vm));
+                strip.Children.Add(proxmox);
+                buttons.Add(proxmox);
                 list.Children.Add(SettingRow(labels.GetValueOrDefault(vm.Id) ?? vm.Name, null, strip));
             }
             if (snapshot.HyperV.Vms.Count == 0)
@@ -127,6 +131,59 @@ internal sealed partial class SettingsWindow
             (progress, ct) => _transfers.Exporter.Export(vm.Id, parent, password, progress, ct),
             done => $"{facts.Name} is exported to {done.Folder}." + (done.Warning is null ? "" : $" Hyper-V added a warning: {done.Warning}"),
             cancelled: $"The export of {facts.Name} was cancelled. The unfinished files are removed.");
+    }
+
+    private async Task ExportToProxmoxAsync(HostVm vm)
+    {
+        var hardware = await Task.Run(() => _transfers.Proxmox.Check(vm.Id));
+        if (await AskProxmoxAsync(hardware) is not { } options) return;
+
+        if (await PickFolderAsync($"Choose where to export {hardware.Name}", "Export here") is not { } parent) return;
+        await _transfers.RunAsync($"Exporting {hardware.Name} for Proxmox.",
+            (progress, ct) => _transfers.Proxmox.Export(vm.Id, parent, options, progress, ct),
+            folder => $"{hardware.Name} is exported to {folder}. Follow {ProxmoxFiles.InstructionsName} in that folder.",
+            cancelled: $"The export of {hardware.Name} was cancelled. The unfinished files are removed.");
+    }
+
+    private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)
+    {
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(DialogText(
+            "Copies the VM's disks unchanged, with a script that creates the VM on a Proxmox server and "
+            + "instructions to follow there."));
+        if (vm.HasVirtualTpm) panel.Children.Add(DialogText(ProxmoxFiles.TpmWarning));
+
+        var guest = new ComboBox { Header = "System in the VM", PlaceholderText = "Choose", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var (label, value) in new[]
+        {
+            ("Windows 11, or Windows Server 2022 or later", ProxmoxGuest.Windows11),
+            ("Windows 10, or Windows Server 2016 or 2019", ProxmoxGuest.Windows10),
+            ("Linux", ProxmoxGuest.Linux),
+            ("Something else", ProxmoxGuest.Other),
+        }) guest.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        panel.Children.Add(guest);
+
+        var staged = new RadioButton
+        {
+            Content = DialogText("VirtIO: faster. The script stops once while drivers are installed in Windows."),
+            IsChecked = true,
+        };
+        var compatible = new RadioButton { Content = DialogText("Compatible: slower, with no driver steps. VirtIO can be set up manually later.") };
+        var mode = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed };
+        mode.Children.Add(DialogText("Virtual disk and network card"));
+        mode.Children.Add(staged);
+        mode.Children.Add(compatible);
+        panel.Children.Add(mode);
+
+        var dialog = Dialog($"Export {vm.Name} to Proxmox", panel, "Choose folder…");
+        ProxmoxGuest? Chosen() => (guest.SelectedItem as ComboBoxItem)?.Tag is ProxmoxGuest g ? g : null;
+        guest.SelectionChanged += (_, _) =>
+        {
+            dialog.IsPrimaryButtonEnabled = Chosen() is not null;
+            mode.Visibility = Chosen() is ProxmoxGuest.Windows11 or ProxmoxGuest.Windows10 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary && Chosen() is { } system
+            ? new ProxmoxOptions(system, staged.IsChecked == true) : null;
     }
 
     private async Task ImportVmAsync()

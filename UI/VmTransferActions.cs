@@ -26,6 +26,8 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
     public VmExporter Exporter { get; } = new(new HyperVTransferHost(UiActivityLog.Logger),
         new GuardianCertificates(UiActivityLog.Logger), UiActivityLog.Logger);
 
+    public ProxmoxExporter Proxmox { get; } = new(new HyperVTransferHost(UiActivityLog.Logger), UiActivityLog.Logger);
+
     public VmImporter Importer { get; } = new(new HyperVTransferHost(UiActivityLog.Logger),
         new GuardianCertificates(UiActivityLog.Logger), UiActivityLog.Logger);
 

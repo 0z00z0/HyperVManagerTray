@@ -28,6 +28,71 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
             WmiVmMapper.MapState(Convert.ToUInt16(vm["EnabledState"])), needsCertificates);
     }
 
+    public VmHardware ReadHardware(string vmId)
+    {
+        var facts = Read(vmId);
+        var scope = Connect();
+        using var vm       = FindVm(scope, vmId) ?? throw new VmTransferException("The VM is no longer on this host.");
+        using var settings = SettingsOf(vm);
+        using var cpu      = Related(settings, "Msvm_ProcessorSettingData", Component).First();
+        using var memory   = Related(settings, "Msvm_MemorySettingData", Component).First();
+
+        int checkpoints = CountOf(Related(vm, "Msvm_VirtualSystemSettingData", "Msvm_SnapshotOfVirtualSystem"));
+        int cards = CountOf(Related(settings, "Msvm_SyntheticEthernetPortSettingData", Component))
+                  + CountOf(Related(settings, "Msvm_EmulatedEthernetPortSettingData", Component));
+
+        return new VmHardware(facts.Id, facts.Name, facts.State,
+            (settings["VirtualSystemSubType"] as string ?? "").EndsWith(":2", StringComparison.Ordinal) ? 2 : 1,
+            Convert.ToInt32(cpu["VirtualQuantity"]), Convert.ToInt64(memory["VirtualQuantity"]),
+            memory["DynamicMemoryEnabled"] is true, settings["SecureBootEnabled"] is true, facts.HasVirtualTpm,
+            // A checkpoint leaves differencing disks, and is refused by name rather than by its disks.
+            checkpoints, checkpoints > 0 ? [] : DisksOf(scope, settings, facts.Name), cards);
+    }
+
+    private static int CountOf(List<ManagementObject> objects)
+    {
+        foreach (var o in objects) o.Dispose();
+        return objects.Count;
+    }
+
+    /// <summary>The VM's disk files in controller order: IDE before SCSI, so the usual boot disk is first.</summary>
+    private static List<string> DisksOf(ManagementScope scope, ManagementObject settings, string vmName)
+    {
+        foreach (var drive in Related(settings, "Msvm_ResourceAllocationSettingData", Component))
+            using (drive)
+                if ((drive["ResourceSubType"] as string ?? "").Contains("Physical Disk Drive", StringComparison.OrdinalIgnoreCase))
+                    throw new VmTransferException($"{vmName} uses a physical disk directly. Only virtual hard disks can be exported.");
+
+        var disks = new List<(string Path, bool Scsi, string Controller, int Slot)>();
+        foreach (var storage in Related(settings, "Msvm_StorageAllocationSettingData", Component))
+            using (storage)
+            {
+                if (!IsHardDisk(storage) || storage["HostResource"] is not string[] { Length: > 0 } files) continue;
+                using var drive      = Get(scope, (string)storage["Parent"]);
+                using var controller = Get(scope, (string)drive["Parent"]);
+                bool scsi = (controller["ResourceSubType"] as string ?? "").Contains("SCSI", StringComparison.OrdinalIgnoreCase);
+                _ = int.TryParse(drive["AddressOnParent"] as string, out int slot);
+                RefuseDifferencing(scope, files[0]);
+                disks.Add((files[0], scsi, scsi ? controller["InstanceID"] as string ?? "" : controller["Address"] as string ?? "", slot));
+            }
+        return [.. disks.OrderBy(d => d.Scsi).ThenBy(d => d.Controller, StringComparer.Ordinal).ThenBy(d => d.Slot).Select(d => d.Path)];
+    }
+
+    private static void RefuseDifferencing(ManagementScope scope, string file)
+    {
+        const string differencing = "4";
+        using var service    = Query(scope, "SELECT * FROM Msvm_ImageManagementService").First();
+        using var parameters = service.GetMethodParameters("GetVirtualHardDiskSettingData");
+        parameters["Path"] = file;
+        using var result = service.InvokeMethod("GetVirtualHardDiskSettingData", parameters, WmiLimits.Method());
+        Finish(scope, result, progress: null, CancellationToken.None);
+
+        var type = System.Xml.Linq.XDocument.Parse((string)result["SettingData"]).Descendants("PROPERTY")
+            .FirstOrDefault(p => (string?)p.Attribute("NAME") == "Type")?.Value.Trim();
+        if (type == differencing)
+            throw new VmTransferException($"The disk {Path.GetFileName(file)} depends on another disk file, so it is not complete on its own. Merge it in Hyper-V Manager first.");
+    }
+
     public bool VmExists(string vmId)
     {
         using var vm = FindVm(Connect(), vmId);

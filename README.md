@@ -196,6 +196,8 @@ On the new PC:
 3. Choose where the VM is kept. A VM that is already on the PC can be imported as a copy, with a new ID and new MAC addresses.
 4. Connect the network adapter to a virtual switch if the import says its old one is missing, then start the VM.
 
+**Export to Proxmox…** copies the disks of a VM that is shut down and has no checkpoints, together with a script that recreates the VM on a Proxmox VE server and an instruction file to follow. A virtual TPM cannot be moved there: if Windows in the VM uses BitLocker, save the recovery key outside the VM and suspend BitLocker before exporting, or the data cannot be opened without that key.
+
 ---
 
 ## Configuration

@@ -131,6 +131,8 @@ public sealed class VmTransferTests : IDisposable
 
         public VmTransferFacts Read(string vmId) => new(vmId, "Machine", state, HasVirtualTpm: false);
 
+        public VmHardware ReadHardware(string vmId) => throw new NotSupportedException();
+
         public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
         {
             Exported = true;
