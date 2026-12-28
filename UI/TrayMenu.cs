@@ -44,6 +44,7 @@ internal sealed class TrayMenu
     private readonly AppUpdate      _update;
     private readonly NetworkActions _network;  // re-check / override (shared with Settings — issue #34)
     private readonly ManagedVmActions _managedVms;
+    private readonly VmTransferActions _transfers;   // here, not in Settings: it outlives that window
 
     // The override's transience is stated up front in the label (issue #37): it is undone by the next
     // network change, which the UI documented nowhere — the confirmation balloon repeats it after the
@@ -94,6 +95,7 @@ internal sealed class TrayMenu
 
         _ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
             ?? throw new InvalidOperationException("TrayMenu must be created on the UI thread.");
+        _transfers = new VmTransferActions(_ui, notify);
 
         Flyout = new MenuFlyout();
 
@@ -368,7 +370,7 @@ internal sealed class TrayMenu
 
             UiActivityLog.Logger.LogInformation("Window: Settings opened");
             _settingsWindow = new SettingsWindow(_config, _update, _monitor, _hyperV,
-                                                 _notify, _mqtt());
+                                                 _notify, _mqtt(), _transfers);
             _settingsWindow.Closed += (_, _) =>
             {
                 UiActivityLog.Logger.LogInformation("Window: Settings closed");

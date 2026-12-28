@@ -185,6 +185,17 @@ Right-click the tray icon → **Settings…**. Seven sections in a sidebar; ever
 | **Maintenance** | Open `config.json`, open any of the three log files or the logs folder, reload the config from disk (a reload that can't parse says so and changes nothing), re-check the network, repair host networking (for the "host offline but VM online" duplicate-vNIC state after a dock cycle), check for updates |
 | **About** | The same brand/about content as the About window, embedded |
 
+### Moving a VM to another PC
+
+**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not. **Export…** copies a stopped or saved VM, its disks and its checkpoints into a new folder; a running VM is refused, never stopped. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
+
+On the new PC:
+
+1. Install the app and choose **Import…**. If Hyper-V is not enabled, the app offers to enable it; restart Windows, then choose **Import…** again.
+2. Choose the folder named after the VM, and enter the password if the VM has a virtual TPM. The certificates are added first, and certificates already there are never replaced.
+3. Choose where the VM is kept. A VM that is already on the PC can be imported as a copy, with a new ID and new MAC addresses.
+4. Connect the network adapter to a virtual switch if the import says its old one is missing, then start the VM.
+
 ---
 
 ## Configuration

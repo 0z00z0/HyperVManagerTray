@@ -179,13 +179,15 @@ internal sealed partial class SettingsWindow : Window
     /// </param>
     public SettingsWindow(ConfigManager config, AppUpdate update,
                           NetworkMonitor monitor, HyperVManager hyperV,
-                          Action<string, string, bool> notify, MqttService? mqtt)
+                          Action<string, string, bool> notify, MqttService? mqtt,
+                          VmTransferActions transfers)
     {
         _consumerSink  = _sectionConsumers;   // RebuildRuleCards swaps this while it builds
         _config        = config;
         _update        = update;
         _monitor       = monitor;
         _mqtt          = mqtt;
+        _transfers     = transfers;
 
         InitializeComponent();
         Title = $"{AppInfo.Name} — Settings";
@@ -234,6 +236,7 @@ internal sealed partial class SettingsWindow : Window
         _network    = new NetworkActions(config, monitor, hyperV, notify);
         _managedVms = new ManagedVmActions(config, notify);
 
+        _transfers.Changed += OnTransferChanged;
         Closed += OnClosed;
 
         // NOTHING below may throw out of the constructor: the caller only assigns the singleton and
@@ -284,6 +287,7 @@ internal sealed partial class SettingsWindow : Window
         // the process, and every dock transition keeps ticking a generation nobody reads. Before the rect
         // save below, which has its own early return.
         NetworkChange.NetworkAddressChanged -= _onHostNetworkChanged;
+        _transfers.Changed -= OnTransferChanged;   // outlives this window
 
         try
         {
@@ -417,6 +421,7 @@ internal sealed partial class SettingsWindow : Window
 
         VmsPanel.Children.Clear();
         VmsPanel.Children.Add(BuildVmSection());
+        VmsPanel.Children.Add(BuildVmTransferSection());
 
         NetworkPanel.Children.Clear();
         NetworkPanel.Children.Add(BuildNetworkSection());
