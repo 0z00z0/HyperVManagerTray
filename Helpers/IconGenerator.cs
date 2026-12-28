@@ -64,19 +64,20 @@ internal readonly record struct ProgressRing(int? Percent, int Frame = 0);
 /// machine operation runs, <see cref="CreateIcon"/> builds the same multi-size icon in memory with a
 /// progress ring round a smaller glyph; the plain glyph returns from its file when the last one ends.
 ///
-/// Icon version: v6 — the route-fork glyph.  installer\RouteGlyph.ps1 draws the same 16-unit geometry,
+/// Icon version: v7 — the route-fork glyph.  installer\RouteGlyph.ps1 draws the same 16-unit geometry,
 /// white on a blue plate, for AppIcon.ico, and flat blue for the Start-menu shortcut's TrayBlue.ico, so
 /// the tray glyphs and the app icon are one family.  The version suffix forces regeneration on first
 /// run after an upgrade.
 /// </summary>
 internal static class IconGenerator
 {
-    // v6 — rename forces regeneration on first run after upgrade; older files are ignored.
-    private const string UnknownFile  = "icon-unknown-v6.ico";
-    private const string BridgedFile  = "icon-bridged-v6.ico";
-    private const string FallbackFile = "icon-fallback-v6.ico";
-    private const string FailedFile   = "icon-failed-v6.ico";   // issue #37
-    private const string NoUplinkFile = "icon-bridge-no-uplink-v6.ico";
+    // Any change to what is drawn needs a new version here: a file of the same name is reused, never redrawn.
+    // installer\HyperVManagerTray.iss deletes the superseded files.
+    private const string UnknownFile  = "icon-unknown-v7.ico";
+    private const string BridgedFile  = "icon-bridged-v7.ico";
+    private const string FallbackFile = "icon-fallback-v7.ico";
+    private const string FailedFile   = "icon-failed-v7.ico";   // issue #37
+    private const string NoUplinkFile = "icon-bridge-no-uplink-v7.ico";
 
     // Frame sizes baked into each .ico.  64/48 are picked by Windows on 4K (200 %+ DPI)
     // without upscaling; 32/24/20/16 cover 100–150 % tray DPI.
@@ -111,7 +112,7 @@ internal static class IconGenerator
             TrayIconState.BridgeNoUplink => NoUplinkFile,
             _                            => UnknownFile,
         };
-        if (running) file = file.Replace("-v6.ico", "-running-v6.ico");
+        if (running) file = file.Replace("-v7.ico", "-running-v7.ico");
         var icoPath = Path.Combine(outputDirectory, file);
         if (!File.Exists(icoPath))
             SaveAsIco(icoPath, state, running);

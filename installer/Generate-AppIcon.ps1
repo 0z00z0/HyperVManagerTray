@@ -20,7 +20,7 @@
     fork drawn in HyperVManagerTray's own tray blue (#3B7EC4).
 
     The glyph geometry is the SAME 16-unit layout Helpers\IconGenerator.cs paints for the live
-    tray icons (v6), drawn by installer\RouteGlyph.ps1, so the app icon and the tray glyphs read as
+    tray icons (v7), drawn by installer\RouteGlyph.ps1, so the app icon and the tray glyphs read as
     one family. On the plate the glyph is scaled to 72 % about the centre. Rendered natively with
     System.Drawing (GDI+) at each frame size — there is no SVG rasteriser on the build machine (the
     same constraint the 0z0-design asset scripts work around).

@@ -19,11 +19,11 @@ public class IconGeneratorTests : IDisposable
     // ── Each state produces the correct named file ──────────────────────────────
 
     [Theory]
-    [InlineData(TrayIconState.Unknown,  "icon-unknown-v6.ico")]
-    [InlineData(TrayIconState.Bridged,  "icon-bridged-v6.ico")]
-    [InlineData(TrayIconState.Fallback, "icon-fallback-v6.ico")]
-    [InlineData(TrayIconState.Failed,   "icon-failed-v6.ico")]     // issue #37
-    [InlineData(TrayIconState.BridgeNoUplink, "icon-bridge-no-uplink-v6.ico")]
+    [InlineData(TrayIconState.Unknown,  "icon-unknown-v7.ico")]
+    [InlineData(TrayIconState.Bridged,  "icon-bridged-v7.ico")]
+    [InlineData(TrayIconState.Fallback, "icon-fallback-v7.ico")]
+    [InlineData(TrayIconState.Failed,   "icon-failed-v7.ico")]     // issue #37
+    [InlineData(TrayIconState.BridgeNoUplink, "icon-bridge-no-uplink-v7.ico")]
     public void GenerateAndSave_CreatesExpectedFile(TrayIconState state, string expectedFileName)
     {
         var path = IconGenerator.GenerateAndSave(_dir, state);
