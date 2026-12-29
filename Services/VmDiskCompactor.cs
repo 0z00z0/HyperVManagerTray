@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Management;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
@@ -68,9 +69,23 @@ public sealed class VmDiskCompactor(ILogger log)
         return space;
     }
 
+    /// <param name="record">Gets the run when it ends, a failed one included. Called on the calling thread.</param>
     /// <returns>What it freed.</returns>
     /// <exception cref="VmTransferException">It was refused, or did not finish.</exception>
-    public string Compact(string vmId, string path, CompactMode mode, IProgress<int> progress, CancellationToken ct)
+    public string Compact(string vmId, string path, CompactMode mode, Action<CompactRun> record, IProgress<int> progress, CancellationToken ct)
+    {
+        var clock  = Stopwatch.StartNew();
+        var before = SizeOf(path);
+        void Record(string? failure) => record(new CompactRun(path, mode, clock.Elapsed, before, SizeOf(path), failure));
+        string done;
+        try { done = Compact(vmId, path, mode, progress, ct); }
+        catch (OperationCanceledException) { Record("Cancelled"); throw; }
+        catch (Exception ex) { Record($"Failed: {ex.Message}"); throw; }
+        Record(null);
+        return done;
+    }
+
+    private string Compact(string vmId, string path, CompactMode mode, IProgress<int> progress, CancellationToken ct)
     {
         var disk = Read(vmId).Disks.FirstOrDefault(d => string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase))
             ?? throw new VmTransferException("The VM no longer uses this disk.");

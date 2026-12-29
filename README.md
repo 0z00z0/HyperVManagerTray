@@ -223,7 +223,7 @@ On the new PC:
 - Afterwards the paths are read again, and empty folders in the old folder are deleted. Nothing else is.
 - The chosen location can be made the default for new VMs. This applies to the whole PC until it is changed.
 
-**Compact…** shrinks the file of a dynamic VHDX disk while the VM is shut down or saved, and shows file size and used space. **Quick**, **Full** and **Trim** attach the disk read-only to this PC while they run; **Already trimmed** and **Already zeroed** do not. A disk that a checkpoint or another disk depends on is refused.
+**Compact…** shrinks the file of a dynamic VHDX disk while the VM is shut down or saved, and shows file size, used space and the last runs on the disk. **Quick**, **Full** and **Trim** attach the disk read-only to this PC while they run; **Already trimmed** and **Already zeroed** do not. A disk that a checkpoint or another disk depends on is refused.
 
 ---
 

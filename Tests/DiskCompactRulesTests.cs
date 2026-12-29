@@ -57,8 +57,8 @@ public sealed class DiskCompactRulesTests
         Assert.Equal(attached, DiskCompactRules.NeedsAttach((CompactMode)mode));
 
     [Theory]
-    [InlineData(unchecked((int)0x80310000), "Locked by BitLocker")]
-    [InlineData(1005, "Unknown file system")]
+    [InlineData(unchecked((int)0x80310000), "BitLocker locked")]
+    [InlineData(1005, "Unknown format")]
     [InlineData(21, "Read error 21")]
     public void A_volume_that_cannot_be_read_names_the_reason(int error, string text) =>
         Assert.Equal(text, UsedSpace.OfFailedRead(error).Text);
@@ -89,6 +89,28 @@ public sealed class DiskCompactRulesTests
     [InlineData("{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}", null, false)]
     public void Only_partitions_without_files_are_skipped(string? gptType, int? mbrType, bool skipped) =>
         Assert.Equal(skipped, UsedSpace.HoldsNoFiles(gptType, mbrType));
+
+    private static CompactRun Run(long? before, long? after, int seconds = 12, string? failure = null, string path = "a") =>
+        new(path, CompactMode.Pretrimmed, TimeSpan.FromSeconds(seconds), before, after, failure);
+
+    [Fact]
+    public void A_run_shows_its_method_duration_sizes_difference_and_result()
+    {
+        const long gb = 1L << 30;
+        string Size(long n) => VmStorageRules.SizeText(n * gb);
+        Assert.Equal($"Already trimmed · 12 s · {Size(5)} to {Size(3)} · {Size(2)} smaller · Done", Run(5 * gb, 3 * gb).Text);
+        Assert.Contains($"1 min 5 s · {Size(3)} to {Size(5)} · {Size(2)} larger", Run(3 * gb, 5 * gb, 65).Text);
+        Assert.EndsWith("no change · Cancelled", Run(gb, gb, failure: "Cancelled").Text);
+        Assert.Contains("1 h 2 min", Run(gb, gb, 3720).Text);
+        Assert.Contains("difference unknown", Run(gb, null).Text);
+    }
+
+    [Fact]
+    public void The_last_five_runs_on_the_disk_are_shown_newest_first()
+    {
+        var runs = Enumerable.Range(1, 7).Select(n => Run(n, n)).Append(Run(8, 8, path: "b"));
+        Assert.Equal([7, 6, 5, 4, 3], CompactRun.Recent(runs, "A").Select(r => r.Before!.Value));
+    }
 
     [Fact]
     public void Unknown_used_space_stops_compacting_only_while_the_disk_is_attached()
