@@ -97,6 +97,7 @@ public sealed class ProxmoxExportTests : IDisposable
         public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct) => throw new NotSupportedException();
         public bool VmExists(string vmId) => throw new NotSupportedException();
         public string DefaultVmFolder() => throw new NotSupportedException();
+        public void SetDefaultVmFolder(string folder) => throw new NotSupportedException();
         public ImportedVm Register(string folder, string? newName, CancellationToken ct) => throw new NotSupportedException();
     }
 }

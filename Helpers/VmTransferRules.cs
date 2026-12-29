@@ -61,6 +61,16 @@ public static class VmTransferRules
         "Choose the folder an export created.",
         "The VM is added to this PC and is not started.");
 
+    public static readonly string ImportDialogHelpText = Bullets(
+        "A copy goes to the default folder or to another folder.",
+        "Files used where they are stay in the export folder.",
+        "Another folder can be made the default for new VMs.",
+        "Only the VM folder changes, not the one for disks.");
+
+    /// <summary>The folder to make Hyper-V's default for new VMs after an import, or null. Only another folder,
+    /// chosen with the tick, sets it: the default folder already is the default, and files used in place stay put.</summary>
+    public static string? DefaultToSet(string? copyInto, bool ticked) => ticked ? copyInto : null;
+
     public static readonly string ExportPasswordText = Bullets(
         "Two certificates on this PC open the VM's virtual TPM. Without them the VM does not start on another PC.",
         "They are saved beside the exported VM, protected by this password.",
@@ -69,7 +79,7 @@ public static class VmTransferRules
         "It is reused for this VM until Settings closes, and is never saved.");
 
     public static readonly string ImportPasswordText = Bullets(
-        "The certificates that open the VM's virtual TPM are added to this PC first.",
+        "The certificates for the VM's virtual TPM are added to this PC first.",
         "Certificates already on this PC are not changed.");
 
     public static string CopyText(string vmName) => Bullets(

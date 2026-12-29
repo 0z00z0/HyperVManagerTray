@@ -419,63 +419,22 @@ internal sealed partial class SettingsWindow
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? first.Password : null;
     }
 
-    private async Task<(VmImportRequest Request, string? Password)?> AskImportAsync(
+    private async Task<VmImportChoice?> AskImportAsync(
         VmExportManifest manifest, string folder, string defaultFolder, bool exists, bool hasCertificates)
     {
-        var panel = new StackPanel { Spacing = 12 };
-        TextBox? name = null;
-        if (exists)
+        // A second click while the window is open would open a second window.
+        if (_choosing) return null;
+        _choosing = true;
+        VmImportChoice? choice;
+        try
         {
-            panel.Children.Add(DialogText(VmTransferRules.CopyText(manifest.VmName)));
-            name = new TextBox { Header = "Name of the copy", Text = $"{manifest.VmName} copy", MaxLength = 100 };
-            panel.Children.Add(name);
+            choice = await VmImportDialog.ShowAsync(this, DialogTheme, manifest, folder, defaultFolder, exists,
+                hasCertificates ? _certificatePasswords.GetValueOrDefault(folder) ?? "" : null,
+                owner => PickFolderAsync("Choose where to keep the VM", "Keep it here", owner: owner));
         }
-
-        string? ownFolder = null;
-        var byDefault = new RadioButton { Content = DialogText($"Copy to Hyper-V's default folder ({defaultFolder})"), IsChecked = true };
-        var inPlace   = new RadioButton { Content = DialogText("Use the files where they are. The VM runs from the export folder, which must stay in place.") };
-        var ownText   = DialogText("Copy to another folder");
-        var own       = new RadioButton { Content = ownText };
-        var pick      = new Button { Content = "Choose folder…", IsEnabled = false };
-        var where     = new StackPanel { Spacing = 4 };
-        where.Children.Add(DialogText("Where to keep the VM"));
-        foreach (var option in new UIElement[] { byDefault, inPlace, own, pick }) where.Children.Add(option);
-        panel.Children.Add(where);
-
-        PasswordBox? password = null;
-        if (hasCertificates)
-        {
-            password = new PasswordBox
-            {
-                Header = "Password chosen at export", Password = _certificatePasswords.GetValueOrDefault(folder) ?? "",
-            };
-            panel.Children.Add(password);
-            panel.Children.Add(DialogText(VmTransferRules.ImportPasswordText));
-        }
-
-        var dialog = Dialog($"Import {manifest.VmName}", panel, exists ? "Import as a copy" : "Import");
-        void Check()
-        {
-            pick.IsEnabled = own.IsChecked == true;
-            dialog.IsPrimaryButtonEnabled = (own.IsChecked != true || ownFolder is not null)
-                && (password is null || password.Password.Length > 0)
-                && (name is null || name.Text.Trim().Length > 0);
-        }
-        foreach (var option in new[] { byDefault, inPlace, own }) option.Checked += (_, _) => Check();
-        if (password is not null) password.PasswordChanged += (_, _) => Check();
-        if (name is not null) name.TextChanged += (_, _) => Check();
-        pick.Click += (_, _) => _ = GuardedAsync("choose a folder", async () =>
-        {
-            if (await PickFolderAsync("Choose where to keep the VM", "Keep it here") is not { } chosen) return;
-            ownFolder    = chosen;
-            ownText.Text = $"Copy to another folder ({chosen})";
-            Check();
-        });
-        Check();
-
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return null;
-        if (password is not null) _certificatePasswords[folder] = password.Password;
-        var into = inPlace.IsChecked == true ? null : own.IsChecked == true ? ownFolder : defaultFolder;
-        return (new VmImportRequest(folder, into, name?.Text.Trim()), password?.Password);
+        finally { _choosing = false; }
+        if (choice is null || _closed) return null;
+        if (choice.Password is not null) _certificatePasswords[folder] = choice.Password;
+        return choice;
     }
 }

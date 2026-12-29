@@ -6,7 +6,8 @@ namespace HyperVManagerTray.Services;
 /// <summary>What to import and where to keep it.</summary>
 /// <param name="CopyInto">The folder the VM gets its own folder in; null uses the export where it is.</param>
 /// <param name="CopyName">Set to import as a copy, with a new VM ID and new MAC addresses.</param>
-public sealed record VmImportRequest(string Folder, string? CopyInto, string? CopyName);
+/// <param name="MakeDefault">Also keep new VMs in <paramref name="CopyInto"/>, once the import succeeded.</param>
+public sealed record VmImportRequest(string Folder, string? CopyInto, string? CopyName, bool MakeDefault = false);
 
 /// <summary>Imports a VM from a folder <see cref="VmExporter"/> made.</summary>
 public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certificates, ILogger log)
@@ -57,6 +58,19 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
             }
         }
         log.LogInformation("Import: '{Vm}' ({Id}) registered", vm.Name, vm.Id);
+        if (VmTransferRules.DefaultToSet(request.CopyInto, request.MakeDefault) is { } root)
+        {
+            try
+            {
+                host.SetDefaultVmFolder(root);
+                notes.Add($"New VMs are kept in {root}.");
+            }
+            catch (Exception ex)
+            {
+                log.LogWarning(ex, "Import: the default folder for new VMs was not changed");
+                notes.Add($"The default folder for new VMs was not changed: {ex.Message}");
+            }
+        }
         return vm with { Notes = [.. notes, .. vm.Notes] };
     }
 }

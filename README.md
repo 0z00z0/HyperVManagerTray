@@ -209,7 +209,7 @@ On the new PC:
 
 1. Install the app and choose **Import…**. If Hyper-V is not enabled, the app offers to enable it; restart Windows, then choose **Import…** again.
 2. Choose the folder named after the VM, and enter the password if the VM has a virtual TPM. The certificates are added first, and certificates already there are never replaced.
-3. Choose where the VM is kept. A VM that is already on the PC can be imported as a copy, with a new ID and new MAC addresses.
+3. Choose where the VM is kept. A VM that is already on the PC can be imported as a copy, with a new ID and new MAC addresses. A copy in another folder can also make that folder Hyper-V's default for new VMs, once the import has succeeded. The default for virtual hard disks is not changed.
 4. Connect the network adapter to a virtual switch if the import says its old one is missing, then start the VM.
 
 **Export…** with **Proxmox** copies the disks of a VM that is shut down and has no checkpoints, together with a script that recreates the VM on a Proxmox VE server and an instruction file to follow. A virtual TPM cannot be moved there: if Windows in the VM uses BitLocker, save the recovery key outside the VM and suspend BitLocker before exporting, or the data cannot be opened without that key.
