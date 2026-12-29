@@ -7,7 +7,7 @@ namespace HyperVManagerTray.Services;
 
 /// <summary>Exports and registers VMs through <c>Msvm_VirtualSystemManagementService</c>. BLOCKING. An import
 /// is a planned VM first, which cannot start: it is corrected for this PC, then made real or removed.</summary>
-public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
+public sealed partial class HyperVTransferHost(ILogger log) : IVmTransferHost
 {
     // What a network card that has never been given an address holds; Hyper-V assigns one at first start.
     private const string NoMacAddress = "000000000000";
@@ -101,12 +101,20 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
     {
         var scope = Connect();
         using var vm = FindVm(scope, vmId) ?? throw new VmTransferException("The VM is no longer on this host.");
+        return Export(scope, vm, folder, options =>
+        {
+            options["CopySnapshotConfiguration"] = (byte)0;   // every checkpoint
+            options["CopyVmRuntimeInformation"]  = true;
+            options["CopyVmStorage"]             = true;
+        }, progress, ct);
+    }
 
+    private static string? Export(ManagementScope scope, ManagementObject vm, string folder, Action<ManagementObject> choose,
+        IProgress<int>? progress, CancellationToken ct)
+    {
         using var kind    = new ManagementClass(scope, new ManagementPath("Msvm_VirtualSystemExportSettingData"), null);
         using var options = kind.CreateInstance();
-        options["CopySnapshotConfiguration"]  = (byte)0;   // every checkpoint
-        options["CopyVmRuntimeInformation"]   = true;
-        options["CopyVmStorage"]              = true;
+        choose(options);
         options["CreateVmExportSubdirectory"] = false;     // the folder is the VM's own already
 
         using var result = Invoke(scope, "ExportSystemDefinition", p =>
@@ -120,24 +128,44 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
 
     public ImportedVm Register(string folder, string? newName, Action<string> step, CancellationToken ct)
     {
-        var scope       = Connect();
-        var root        = ExportedFiles.Locate(folder);
-        var checkpoints = Path.Combine(root, ExportedFiles.Checkpoints);
-        var notes       = new List<string>();
+        var scope = Connect();
+        var root  = ExportedFiles.Locate(folder);
+        var notes = new List<string>();
+        string InExport(ManagementObject storage, string file)
+        {
+            var here = Path.Combine(root, ExportedFiles.Disks, Path.GetFileName(file));
+            return File.Exists(here) ? here
+                : throw new VmTransferException($"The disk {Path.GetFileName(file)} is missing from the export, so the VM was not imported.");
+        }
 
+        var (vmId, name) = Define(scope, root, root, newName, step, (planned, settings) =>
+        {
+            PointDisksAt(scope, settings, InExport, notes);
+            foreach (var checkpoint in Related(planned, "Msvm_VirtualSystemSettingData", "Msvm_SnapshotOfVirtualSystem"))
+                using (checkpoint) PointDisksAt(scope, checkpoint, InExport, notes: null);
+            DropUnknownSwitches(scope, settings, notes);
+        }, ct);
+
+        // No throwing past this point: a failure makes the caller delete the registered VM's files.
+        return new ImportedVm(vmId, name, notes);
+    }
+
+    /// <summary>Makes a VM of the definition in one folder, kept in another. A failure or cancel removes it.</summary>
+    /// <param name="correct">Given the planned VM and its settings before the name and folders are set.</param>
+    private (string Id, string Name) Define(ManagementScope scope, string definition, string root, string? newName,
+        Action<string> step, Action<ManagementObject, ManagementObject> correct, CancellationToken ct)
+    {
+        var checkpoints = Path.Combine(definition, ExportedFiles.Checkpoints);
         step(ImportProgressRules.DefineStep);
-        using var planned = ImportPlanned(scope, ExportedFiles.DefinitionIn(root),
-            Directory.Exists(checkpoints) ? checkpoints : root, newId: newName is not null, ct);
+        using var planned = ImportPlanned(scope, ExportedFiles.DefinitionIn(definition),
+            Directory.Exists(checkpoints) ? checkpoints : definition, newId: newName is not null, ct);
         var vmId = HostIdentity.Bare(planned["Name"] as string);
         var name = newName ?? planned["ElementName"] as string ?? "";
         try
         {
             using var settings = SettingsOf(planned);
             step(ImportProgressRules.DisksStep);
-            PointDisksAt(scope, settings, Path.Combine(root, ExportedFiles.Disks), notes);
-            foreach (var checkpoint in Related(planned, "Msvm_VirtualSystemSettingData", "Msvm_SnapshotOfVirtualSystem"))
-                using (checkpoint) PointDisksAt(scope, checkpoint, Path.Combine(root, ExportedFiles.Disks), notes: null);
-            DropUnknownSwitches(scope, settings, notes);
+            correct(planned, settings);
             if (newName is not null) ResetMacAddresses(scope, settings);
 
             if (newName is not null) settings["ElementName"] = newName;
@@ -151,16 +179,31 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
             step(ImportProgressRules.FinishStep);
             Run(scope, "RealizePlannedSystem", p => p["PlannedSystem"] = planned.Path.Path);
         }
-        catch
+        catch (Exception ex)
         {
-            try { Run(scope, "DestroySystem", p => p["AffectedSystem"] = planned.Path.Path); }
-            catch (Exception ex) { log.LogWarning(ex, "Import: the unfinished VM could not be removed"); }
-            throw;
+            if (Remove(scope, planned)) throw;
+            throw LeftBehind(ex);
         }
-
-        // No throwing past this point: a failure makes the caller delete the registered VM's files.
-        return new ImportedVm(vmId, name, notes);
+        return (vmId, name);
     }
+
+    /// <summary>Removes a VM that did not get finished. Its files are not touched.</summary>
+    private bool Remove(ManagementScope scope, ManagementObject vm)
+    {
+        try
+        {
+            Run(scope, "DestroySystem", p => p["AffectedSystem"] = vm.Path.Path);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "The unfinished VM could not be removed");
+            return false;
+        }
+    }
+
+    private static VmTransferException LeftBehind(Exception why) =>
+        new($"{why.Message} The unfinished VM could not be removed from Hyper-V.", why) { FilesInUse = true };
 
     private static ManagementObject ImportPlanned(
         ManagementScope scope, string definition, string checkpoints, bool newId, CancellationToken ct)
@@ -180,9 +223,11 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
             ?? throw new VmTransferException("Hyper-V read the VM but did not hand it back, so it was not imported.");
     }
 
-    /// <summary>Points each disk at its file in the export. The definition still names the old PC's paths.</summary>
+    /// <summary>Points each disk at another file. The definition still names the paths the VM was exported from.</summary>
+    /// <param name="place">The file for a disk entry, given the one it names now.</param>
     /// <param name="notes">Null for a checkpoint, whose drives are left alone.</param>
-    private static void PointDisksAt(ManagementScope scope, ManagementObject settings, string disks, List<string>? notes)
+    private static void PointDisksAt(ManagementScope scope, ManagementObject settings,
+        Func<ManagementObject, string, string> place, List<string>? notes)
     {
         foreach (var storage in Related(settings, "Msvm_StorageAllocationSettingData", Component))
             using (storage)
@@ -191,9 +236,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
                 var file = files[0];
                 if (IsHardDisk(storage))
                 {
-                    var here = Path.Combine(disks, Path.GetFileName(file));
-                    if (!File.Exists(here))
-                        throw new VmTransferException($"The disk {Path.GetFileName(file)} is missing from the export, so the VM was not imported.");
+                    var here = place(storage, file);
                     if (string.Equals(here, file, StringComparison.OrdinalIgnoreCase)) continue;
                     storage["HostResource"] = new[] { here };
                     Run(scope, "ModifyResourceSettings", p => p["ResourceSettings"] = new[] { storage.GetText(TextFormat.WmiDtd20) });

@@ -15,12 +15,7 @@ public sealed class VmSummaryReader(ILogger log)
         Try("the VMs", () =>
         {
             var scope    = Connect();
-            var switches = new List<(string Id, string Name)>();
-            Try("the switches", () =>
-            {
-                foreach (var s in Query(scope, "SELECT Name, ElementName FROM Msvm_VirtualEthernetSwitch"))
-                    using (s) switches.Add((HostIdentity.Bare(s["Name"] as string), s["ElementName"] as string ?? ""));
-            });
+            var switches = SwitchesOf(scope);
             foreach (var vm in AllVms(scope))
                 using (vm)
                 {
@@ -33,6 +28,21 @@ public sealed class VmSummaryReader(ILogger log)
             });
         });
         return all;
+    }
+
+    /// <summary>One VM, without its address. BLOCKING. What cannot be read is left out.</summary>
+    internal VmSummary Read(ManagementScope scope, ManagementObject vm) =>
+        Read(scope, vm, HostIdentity.Bare(vm["Name"] as string), SwitchesOf(scope));
+
+    private List<(string Id, string Name)> SwitchesOf(ManagementScope scope)
+    {
+        var switches = new List<(string Id, string Name)>();
+        Try("the switches", () =>
+        {
+            foreach (var s in Query(scope, "SELECT Name, ElementName FROM Msvm_VirtualEthernetSwitch"))
+                using (s) switches.Add((HostIdentity.Bare(s["Name"] as string), s["ElementName"] as string ?? ""));
+        });
+        return switches;
     }
 
     private VmSummary Read(ManagementScope scope, ManagementObject vm, string id, List<(string Id, string Name)> switches)

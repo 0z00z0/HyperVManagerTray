@@ -48,23 +48,9 @@ internal sealed partial class VmExportDialog : Window
             platforms.Children.Add(card);
         }
 
-        var box  = new TextBox { Text = destination, PlaceholderText = @"C:\Exports or \\server\share\Exports" };
-        box.Padding = new Thickness(10, 7, 10, 5);   // centres the app's smaller type
-        AutomationProperties.SetName(box, "Destination");
-        var pick = new Button { Content = "Browse…", VerticalAlignment = VerticalAlignment.Stretch };
-        var row  = new Grid { ColumnSpacing = 8 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(pick, 1);
-        row.Children.Add(box);
-        row.Children.Add(pick);
-
-        var note = SettingsStyle.Small("");
-        var message = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = AppColors.IndicatorRedBrush, MinHeight = 38,
-        };
+        var (row, box, pick) = DialogFrame.FolderRow(destination, @"C:\Exports or \\server\share\Exports", "Destination");
+        var note    = SettingsStyle.Small("");
+        var message = DialogFrame.RefusalLine();
 
         // Room for the longest of both is always reserved, so neither moves the buttons.
         var below = new StackPanel { Spacing = 8 };

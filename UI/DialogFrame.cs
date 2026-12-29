@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
@@ -36,6 +37,32 @@ internal static class DialogFrame
         root.Children.Add(buttons);
         return root;
     }
+
+    /// <summary>Centres the app's smaller type in a text box.</summary>
+    public static readonly Thickness BoxPadding = new(10, 7, 10, 5);
+
+    /// <summary>A box for a path, with Browse after it.</summary>
+    /// <param name="name">What a screen reader calls the box.</param>
+    public static (Grid Row, TextBox Box, Button Browse) FolderRow(string text, string placeholder, string name)
+    {
+        var box = new TextBox { Text = text, PlaceholderText = placeholder, Padding = BoxPadding };
+        AutomationProperties.SetName(box, name);
+        var pick = new Button { Content = "Browse…", VerticalAlignment = VerticalAlignment.Stretch };
+        var row  = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(pick, 1);
+        row.Children.Add(box);
+        row.Children.Add(pick);
+        return (row, box, pick);
+    }
+
+    /// <summary>Where a refusal is shown. Two lines are reserved, so it never moves the buttons.</summary>
+    public static TextBlock RefusalLine() => new()
+    {
+        TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
+        Foreground = AppColors.IndicatorRedBrush, MinHeight = 38,
+    };
 
     /// <summary>Shows the window, as wide as its content needs between the last two widths given.</summary>
     /// <param name="minWidth">DIP; null for the width it opens with.</param>

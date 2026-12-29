@@ -79,7 +79,9 @@ internal sealed partial class SettingsWindow
                 files.Click += (_, _) => _ = GuardedAsync($"read the files of {vm.Name}", () => MoveFilesAsync(vm));
                 var compact = SettingsStyle.Action("\uE73F", "Compact…");
                 compact.Click += (_, _) => _ = GuardedAsync($"read the disks of {vm.Name}", () => CompactDiskAsync(vm));
-                Button[] actions = [export, files, compact];
+                var clone = SettingsStyle.Action("\uE8C8", "Clone empty…");
+                clone.Click += (_, _) => _ = GuardedAsync($"read the settings of {vm.Name}", () => CloneEmptyAsync(vm));
+                Button[] actions = [export, files, compact, clone];
                 buttons.AddRange(actions);
 
                 var state    = new Border { VerticalAlignment = VerticalAlignment.Center };
@@ -312,6 +314,31 @@ internal sealed partial class SettingsWindow
             (progress, ct) => _transfers.Compactor.Compact(vm.Id, choice.Path, choice.Mode, progress, ct),
             done => done, cancelled: $"Compacting {file} was cancelled.");
         if (!_closed) await LoadSummariesAsync();
+    }
+
+    private async Task CloneEmptyAsync(HostVm vm)
+    {
+        if (_choosing) return;
+        _choosing = true;
+        VmCloneOffer   offer;
+        VmCloneChoice? choice;
+        try
+        {
+            // A VM that cannot be cloned is refused here, as a message, before any window opens.
+            offer = await Task.Run(() => _transfers.Cloner.Check(vm.Id));
+            if (_closed) return;
+            string? Refusal(string root) => _transfers.Cloner.FolderRefusal(offer.Source, root);
+            choice = await VmCloneDialog.ShowAsync(this, DialogTheme, offer, root => Task.Run(() => Refusal(root)),
+                owner => PickFolderAsync("Choose where to keep the VM", "Keep it here", FolderDialog.ThisPc, Refusal, owner));
+        }
+        finally { _choosing = false; }
+        if (choice is null || _closed) return;
+
+        await _transfers.RunAsync($"Cloning {offer.Source.Name} with empty disks.",
+            (progress, ct) => _transfers.Cloner.Clone(vm.Id, choice.Name, choice.Root, progress, ct),
+            done => string.Join(" ", done.Notes.Prepend($"{done.Name} is created with empty disks.")),
+            cancelled: $"Cloning {offer.Source.Name} was cancelled. No VM was added.");
+        if (!_closed) RefreshValuesFromConfig();   // the new VM belongs in the lists
     }
 
     private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)

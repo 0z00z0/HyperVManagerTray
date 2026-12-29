@@ -43,6 +43,9 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
 
     public VmDiskCompactor Compactor { get; } = new(UiActivityLog.Logger);
 
+    public VmCloner Cloner { get; } = new(new HyperVTransferHost(UiActivityLog.Logger),
+        new VmSummaryReader(UiActivityLog.Logger), UiActivityLog.Logger);
+
     /// <summary>Runs <paramref name="work"/> and reports how it ended. Call on the UI thread. Never throws.</summary>
     /// <param name="cancelled">The sentence for a cancel; null when the work cannot be cancelled.</param>
     /// <returns>The result, or null when it failed, was cancelled, or something else is running.</returns>

@@ -10,12 +10,21 @@ internal static class HyperVWmi
 
     private const string ManagementService = "Msvm_VirtualSystemManagementService";
     public  const string ImageService      = "Msvm_ImageManagementService";
+    public  const string SecurityService   = "Msvm_SecurityService";
 
     public static bool IsHardDisk(ManagementBaseObject storage) =>
         (storage["ResourceSubType"] as string ?? "").Contains("Virtual Hard Disk", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsPhysicalDisk(ManagementBaseObject drive) =>
         (drive["ResourceSubType"] as string ?? "").Contains("Physical Disk Drive", StringComparison.OrdinalIgnoreCase);
+
+    public static bool UsesPhysicalDisk(ManagementObject settings)
+    {
+        bool found = false;
+        foreach (var drive in Related(settings, "Msvm_ResourceAllocationSettingData", Component))
+            using (drive) found |= IsPhysicalDisk(drive);
+        return found;
+    }
 
     public static string StateOf(ManagementObject vm) => WmiVmMapper.MapState(Convert.ToUInt16(vm["EnabledState"]));
 
@@ -91,7 +100,10 @@ internal static class HyperVWmi
         string Value(string name) => values[name].FirstOrDefault() ?? "";
         long Number(string name) => long.TryParse(Value(name), System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
         return new DiskDetails(file, (int)Number("Format"), (int)Number("Type"),
-            Value("ParentPath") is { Length: > 0 } parent ? parent : null, Number("MaxInternalSize"));
+            Value("ParentPath") is { Length: > 0 } parent ? parent : null, Number("MaxInternalSize"))
+        {
+            BlockSize = Number("BlockSize"), LogicalSector = (int)Number("LogicalSectorSize"), PhysicalSector = (int)Number("PhysicalSectorSize"),
+        };
     }
 
     /// <summary>Asks the operating system in the VM to shut down, without forcing it.</summary>

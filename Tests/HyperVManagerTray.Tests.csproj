@@ -194,6 +194,7 @@
     <Compile Include="..\Helpers\VmStorageRules.cs"       Link="Linked\VmStorageRules.cs" />
     <Compile Include="..\Helpers\DiskCompactRules.cs"     Link="Linked\DiskCompactRules.cs" />
     <Compile Include="..\Helpers\VmSummaryUi.cs"          Link="Linked\VmSummaryUi.cs" />
+    <Compile Include="..\Helpers\VmCloneRules.cs"         Link="Linked\VmCloneRules.cs" />
     <Compile Include="..\Services\EmptyFolders.cs"        Link="Linked\EmptyFolders.cs" />
     <Compile Include="..\Helpers\ProxmoxFiles.cs"         Link="Linked\ProxmoxFiles.cs" />
     <Compile Include="..\Services\ProxmoxExporter.cs"     Link="Linked\ProxmoxExporter.cs" />

@@ -210,14 +210,6 @@ public sealed class VmFilesHost(ILogger log)
         return [.. files.Values];
     }
 
-    private static bool UsesPhysicalDisk(ManagementObject settings)
-    {
-        bool found = false;
-        foreach (var drive in Related(settings, "Msvm_ResourceAllocationSettingData", Component))
-            using (drive) found |= IsPhysicalDisk(drive);
-        return found;
-    }
-
     /// <summary>The file and those beside it that carry the same ID: the state and the guest's firmware.</summary>
     private static IEnumerable<VmFile> FilesNamed(VmFileKind kind, string file)
     {

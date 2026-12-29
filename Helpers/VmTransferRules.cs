@@ -1,19 +1,26 @@
 namespace HyperVManagerTray.Helpers;
 
 /// <summary>A refusal or failure of an export or import, worded for the person who asked for it.</summary>
-public sealed class VmTransferException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class VmTransferException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>Hyper-V still has the unfinished VM, so its files must stay.</summary>
+    public bool FilesInUse { get; init; }
+}
 
 /// <summary>What may be exported, and what the export and import dialogs say. Pure, so it is testable.</summary>
 public static class VmTransferRules
 {
     /// <summary>Why a VM in <paramref name="state"/>, as <see cref="WmiVmMapper.MapState"/> names it, cannot
     /// be exported; null when it can. Only a VM that is off can be exported: a saved VM keeps its memory on disk.</summary>
-    public static string? ExportRefusal(string vmName, string state) => state switch
+    public static string? ExportRefusal(string vmName, string state) => OffRefusal(vmName, state, "exported");
+
+    /// <param name="done">What needs the VM off, such as "exported".</param>
+    internal static string? OffRefusal(string vmName, string state, string done) => state switch
     {
         "Off" => null,
-        "Unknown" => $"The state of {vmName} could not be read, so it was not exported.",
-        "Saved" => $"{vmName} is saved and cannot be exported. Start it, then shut it down fully.",
-        _ => $"{vmName} is not shut down (its state is {state}) and cannot be exported. Shut it down first.",
+        "Unknown" => $"The state of {vmName} could not be read, so it was not {done}.",
+        "Saved" => $"{vmName} is saved and cannot be {done}. Start it, then shut it down fully.",
+        _ => $"{vmName} is not shut down (its state is {state}) and cannot be {done}. Shut it down first.",
     };
 
     /// <summary><paramref name="vmName"/> as a folder name: characters Windows does not allow become a dash.</summary>
@@ -42,7 +49,8 @@ public static class VmTransferRules
         "Export copies a VM for Hyper-V on another PC or for a Proxmox server.",
         "Files shows where a VM is kept and moves it on this PC.",
         "Compact shrinks the disk files of a VM.",
-        "Shut a VM down before an export. A saved VM is not exported.",
+        "Clone empty creates a VM with the same hardware and empty disks.",
+        "Export and Clone empty need the VM shut down, not saved.",
         "The app never stops a VM without asking.");
 
     public static readonly string PlatformHelpText = Bullets(

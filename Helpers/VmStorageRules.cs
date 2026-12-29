@@ -4,7 +4,12 @@ namespace HyperVManagerTray.Helpers;
 /// <param name="Format"><see cref="Vhdx"/>, or another number for an older or shared format.</param>
 public sealed record DiskDetails(string Path, int Format, int Type, string? Parent, long Capacity)
 {
-    public const int Vhdx = 3, Fixed = 2, Dynamic = 3, Differencing = 4;
+    public const int Vhdx = 3, VhdSet = 4, Fixed = 2, Dynamic = 3, Differencing = 4;
+
+    /// <summary>In bytes, as are the sectors; zero when Hyper-V did not say.</summary>
+    public long BlockSize { get; init; }
+    public int LogicalSector { get; init; }
+    public int PhysicalSector { get; init; }
 }
 
 public enum VmFileKind

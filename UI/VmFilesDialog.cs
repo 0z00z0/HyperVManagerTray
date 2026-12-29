@@ -48,12 +48,7 @@ internal sealed partial class VmFilesDialog : Window
             Text = VmStorageRules.DefaultFolderText, FontSize = 12, FontWeight = SmallText.Weight, Opacity = 0.75,
             Margin = new Thickness(28, -8, 0, 0),
         };
-        // Two lines are always reserved, so a refusal never moves the buttons.
-        var message = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = AppColors.IndicatorRedBrush, MinHeight = 38,
-        };
+        var message = DialogFrame.RefusalLine();
 
         var target = new StackPanel();
         // Radio buttons in different panels are one group only when they say so.

@@ -58,7 +58,7 @@ public static class VmSummaryUi
     }
 
     // Shorter than elsewhere, so the row has room: a decimal only where it says something.
-    private static string Size(long bytes) => bytes >= 1L << 30
+    internal static string Size(long bytes) => bytes >= 1L << 30
         ? $"{bytes / (double)(1L << 30):#,0.#} GB" : $"{bytes / (double)(1L << 20):0} MB";
 
     /// <summary>The items as shown: the VM itself, then its network. A row with nothing in it is left out.</summary>
