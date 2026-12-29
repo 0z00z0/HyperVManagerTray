@@ -1993,6 +1993,7 @@ internal sealed partial class SettingsWindow : Window
     {
         Text         = text,
         FontSize     = 12,
+        FontWeight   = SmallText.Weight,
         Opacity      = 0.75,
         TextWrapping = TextWrapping.Wrap,
         Margin       = new Thickness(2, 0, 0, 2),
@@ -2037,6 +2038,7 @@ internal sealed partial class SettingsWindow : Window
             {
                 Text         = description,
                 FontSize     = 11,
+                FontWeight   = SmallText.Weight,
                 Opacity      = 0.7,
                 TextWrapping = TextWrapping.Wrap,
             });

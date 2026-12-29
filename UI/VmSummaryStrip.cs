@@ -50,12 +50,16 @@ internal static class VmSummaryStrip
         AddColumn(panel, Icon(item), gives: false);
         var value = new TextBlock
         {
-            Text = item.Value, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = item.Value, FontSize = 11, FontWeight = SmallText.Weight, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
         if (item.Icon == SummaryIcon.State) value.Foreground = AppColors.ForState(item.Value);
         AddColumn(panel, value, gives: true);
         if (item.Note.Length > 0)
-            AddColumn(panel, new TextBlock { Text = item.Note, FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center }, gives: false);
+            AddColumn(panel, new TextBlock
+            {
+                Text = item.Note, FontSize = 11, FontWeight = SmallText.Weight, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center,
+            }, gives: false);
         if (item.Fraction is { } fraction) AddColumn(panel, Meter(fraction), gives: false);
 
         // A transparent background makes the gaps between the parts show the tooltip too.

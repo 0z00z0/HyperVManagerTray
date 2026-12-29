@@ -26,7 +26,7 @@ internal static class CompactDiskDialog
         foreach (var (label, value) in new[] { ("File size", fileSize), ("Used space", used), ("Capacity", capacity) })
         {
             var column = new StackPanel { Spacing = 2 };
-            column.Children.Add(new TextBlock { Text = label, FontSize = 12, Opacity = 0.75 });
+            column.Children.Add(new TextBlock { Text = label, FontSize = 12, FontWeight = SmallText.Weight, Opacity = 0.75 });
             column.Children.Add(value);
             Grid.SetColumn(column, sizes.ColumnDefinitions.Count);
             sizes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -36,7 +36,10 @@ internal static class CompactDiskDialog
         var mode = new ComboBox { Header = "Method", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var (value, label, _) in DiskCompactRules.Modes) mode.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         // Two lines are always reserved, so the dialog keeps its height when the choice changes.
-        var modeText = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.75, MinHeight = 34 };
+        var modeText = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = SmallText.Weight, Opacity = 0.75, MinHeight = 34,
+        };
         var message  = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,

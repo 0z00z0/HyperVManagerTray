@@ -52,7 +52,8 @@ internal sealed partial class VmFilesDialog : Window
         var makeDefault = new CheckBox { Content = "Use this location as default for new VMs", IsEnabled = false };
         var defaultNote = new TextBlock
         {
-            Text = VmStorageRules.DefaultFolderText, FontSize = 12, Opacity = 0.75, Margin = new Thickness(28, -8, 0, 0),
+            Text = VmStorageRules.DefaultFolderText, FontSize = 12, FontWeight = SmallText.Weight, Opacity = 0.75,
+            Margin = new Thickness(28, -8, 0, 0),
         };
         // Two lines are always reserved, so a refusal never moves the buttons.
         var message = new TextBlock
