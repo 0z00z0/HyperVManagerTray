@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Management;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
@@ -53,22 +54,38 @@ public sealed class VmDiskCompactor(ILogger log)
     }
 
     /// <summary>Attaches the disk read-only for a moment to measure what its volumes use.</summary>
-    /// <returns>Null when a volume cannot be read.</returns>
-    public long? UsedSpace(string path, CancellationToken ct)
+    public UsedSpace UsedSpace(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return WhileAttached(path, scope =>
+        var space = WhileAttached(path, scope =>
         {
             foreach (var image in Images(scope))
                 using (image)
-                    if (IsImageOf(image, path)) return AttachedDisk.UsedBytes(image, ct);
-            return null;
+                    if (IsImageOf(image, path)) return AttachedDisk.Measure(image, ct);
+            return new UsedSpace(UsedSpaceState.NotFound);
         });
+        log.LogInformation("Compact: used space of '{Disk}': {State}, {Bytes} bytes, Windows error {Error}",
+            Path.GetFileName(path), space.State, space.Bytes, space.Error);
+        return space;
     }
 
+    /// <param name="record">Gets the run when it ends, a failed one included. Called on the calling thread.</param>
     /// <returns>What it freed.</returns>
     /// <exception cref="VmTransferException">It was refused, or did not finish.</exception>
-    public string Compact(string vmId, string path, CompactMode mode, IProgress<int> progress, CancellationToken ct)
+    public string Compact(string vmId, string path, CompactMode mode, Action<CompactRun> record, IProgress<int> progress, CancellationToken ct)
+    {
+        var clock  = Stopwatch.StartNew();
+        var before = SizeOf(path);
+        void Record(string? failure) => record(new CompactRun(path, mode, clock.Elapsed, before, SizeOf(path), failure));
+        string done;
+        try { done = Compact(vmId, path, mode, progress, ct); }
+        catch (OperationCanceledException) { Record("Cancelled"); throw; }
+        catch (Exception ex) { Record($"Failed: {ex.Message}"); throw; }
+        Record(null);
+        return done;
+    }
+
+    private string Compact(string vmId, string path, CompactMode mode, IProgress<int> progress, CancellationToken ct)
     {
         var disk = Read(vmId).Disks.FirstOrDefault(d => string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase))
             ?? throw new VmTransferException("The VM no longer uses this disk.");

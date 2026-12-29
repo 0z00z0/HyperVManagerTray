@@ -7,10 +7,11 @@ namespace HyperVManagerTray.UI;
 /// <summary>Shows the size of a VM's disks and asks how to compact one of them.</summary>
 internal static class CompactDiskDialog
 {
-    /// <param name="usedSpace">Measures a disk; null when it cannot be read.</param>
+    /// <param name="runs">Earlier runs, oldest first.</param>
+    /// <param name="usedSpace">Measures a disk, or says why it cannot be measured.</param>
     /// <returns>Null when nothing is to be compacted. No measurement is running by then.</returns>
     public static async Task<(string Path, CompactMode Mode)?> ShowAsync(XamlRoot xamlRoot, ElementTheme theme, string vmName,
-        IReadOnlyList<CompactableDisk> disks, Func<string, CancellationToken, Task<long?>> usedSpace)
+        IReadOnlyList<CompactableDisk> disks, IEnumerable<CompactRun> runs, Func<string, CancellationToken, Task<UsedSpace>> usedSpace)
     {
         var disk = new ComboBox { Header = "Disk", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var d in disks)
@@ -20,7 +21,7 @@ internal static class CompactDiskDialog
             disk.Items.Add(item);
         }
         var fileSize = new TextBlock();
-        var used     = new TextBlock();
+        var used     = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var capacity = new TextBlock();
         var sizes    = new Grid { ColumnSpacing = 24 };
         foreach (var (label, value) in new[] { ("File size", fileSize), ("Used space", used), ("Capacity", capacity) })
@@ -40,6 +41,7 @@ internal static class CompactDiskDialog
         {
             TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = SmallText.Weight, Opacity = 0.75, MinHeight = 34,
         };
+        var log      = new StackPanel { Spacing = 2 };
         var message  = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -47,7 +49,7 @@ internal static class CompactDiskDialog
         };
 
         var content = new StackPanel { Spacing = 10 };
-        foreach (var part in new UIElement[] { disk, sizes, mode, modeText, message }) content.Children.Add(part);
+        foreach (var part in new UIElement[] { disk, sizes, mode, modeText, log, message }) content.Children.Add(part);
 
         var dialog = new ContentDialog
         {
@@ -61,16 +63,31 @@ internal static class CompactDiskDialog
         };
 
         CompactableDisk? Chosen() => (disk.SelectedItem as ComboBoxItem)?.Tag as CompactableDisk;
-        var measured  = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
+        var measured  = new Dictionary<string, UsedSpace>(StringComparer.OrdinalIgnoreCase);
         var cancel    = new CancellationTokenSource();
         var measuring = Task.CompletedTask;
 
-        void Refuse(string? text)
+        void Refuse(string? text, bool stops = true)
         {
             message.Text       = text ?? "";
             message.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
             ToolTipService.SetToolTip(message, text);
-            dialog.IsPrimaryButtonEnabled = text is null && Chosen() is not null;
+            dialog.IsPrimaryButtonEnabled = (text is null || !stops) && Chosen() is not null;
+        }
+        void ShowRuns(string path)
+        {
+            log.Children.Clear();
+            foreach (var run in CompactRun.Recent(runs, path))
+            {
+                var line = new TextBlock
+                {
+                    Text = run.Text, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 12, FontWeight = SmallText.Weight,
+                };
+                ToolTipService.SetToolTip(line, run.Text);
+                log.Children.Add(line);
+            }
+            log.Visibility = log.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         // One disk at a time: the one before is detached first.
         async Task MeasureAsync(Task previous, CompactableDisk chosen, CancellationToken ct)
@@ -81,16 +98,16 @@ internal static class CompactDiskDialog
             string? failure = null;
             try
             {
-                if (!measured.TryGetValue(chosen.Path, out var bytes)) bytes = await usedSpace(chosen.Path, ct);
+                if (!measured.TryGetValue(chosen.Path, out var space)) space = await usedSpace(chosen.Path, ct);
                 if (ct.IsCancellationRequested) return;
-                measured[chosen.Path] = bytes;
-                text = bytes is null ? "Not readable" : VmStorageRules.SizeText(bytes);
+                measured[chosen.Path] = space;
+                text = space.Text;
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex) { (text, failure) = ("Not readable", ex.Message); }
             if (ct.IsCancellationRequested) return;
             used.Text = text;
-            if (failure is not null) Refuse(failure);
+            if (failure is not null) Refuse(failure, DiskCompactRules.StopsCompacting(failure));
         }
         disk.SelectionChanged += (_, _) =>
         {
@@ -101,6 +118,7 @@ internal static class CompactDiskDialog
             capacity.Text = chosen.Capacity is null ? "–" : VmStorageRules.SizeText(chosen.Capacity);
             used.Text     = chosen.Refusal is null ? "Measuring…" : "–";
             ToolTipService.SetToolTip(disk, chosen.Path);
+            ShowRuns(chosen.Path);
             Refuse(chosen.Refusal);
             if (chosen.Refusal is null) measuring = MeasureAsync(measuring, chosen, cancel.Token);
         };

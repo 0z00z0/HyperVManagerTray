@@ -11,6 +11,8 @@ namespace HyperVManagerTray.UI;
 internal sealed partial class SettingsWindow
 {
     private readonly VmTransferActions _transfers;
+    // Filled from a worker thread.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<CompactRun> _compactRuns = new();
     private bool _choosing;   // the export or the Files window is open or on its way
 
     // Redraws the progress and the buttons. Replaced with the section, so it never touches old controls.
@@ -306,12 +308,12 @@ internal sealed partial class SettingsWindow
     {
         var (name, disks) = await Task.Run(() => _transfers.Compactor.Read(vm.Id));
         if (_closed) return;
-        if (await CompactDiskDialog.ShowAsync(Content.XamlRoot, DialogTheme, name, disks,
+        if (await CompactDiskDialog.ShowAsync(Content.XamlRoot, DialogTheme, name, disks, _compactRuns,
             (path, ct) => Task.Run(() => _transfers.Compactor.UsedSpace(path, ct))) is not { } choice) return;
 
         var file = Path.GetFileName(choice.Path);
         await _transfers.RunAsync($"Compacting {file}.",
-            (progress, ct) => _transfers.Compactor.Compact(vm.Id, choice.Path, choice.Mode, progress, ct),
+            (progress, ct) => _transfers.Compactor.Compact(vm.Id, choice.Path, choice.Mode, _compactRuns.Enqueue, progress, ct),
             done => done, cancelled: $"Compacting {file} was cancelled.");
         if (!_closed) await LoadSummariesAsync();
     }
