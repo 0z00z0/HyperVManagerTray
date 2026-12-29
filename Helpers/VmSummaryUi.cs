@@ -57,9 +57,15 @@ public static class VmSummaryUi
         return (from[^2..] == to[^2..] ? from[..^3] : from) + "–" + to;
     }
 
-    // Shorter than elsewhere, so the line has room: a decimal only where it says something.
+    // Shorter than elsewhere, so the row has room: a decimal only where it says something.
     private static string Size(long bytes) => bytes >= 1L << 30
         ? $"{bytes / (double)(1L << 30):#,0.#} GB" : $"{bytes / (double)(1L << 20):0} MB";
+
+    /// <summary>The items as shown: the VM itself, then its network. A row with nothing in it is left out.</summary>
+    public static IReadOnlyList<IReadOnlyList<SummaryItem>> Rows(IReadOnlyList<SummaryItem> items) =>
+        [.. items.GroupBy(i => IsNetwork(i)).OrderBy(g => g.Key).Select(g => g.ToList())];
+
+    public static bool IsNetwork(SummaryItem item) => item.Icon is SummaryIcon.Network or SummaryIcon.Address;
 
     private static double? Part(long value, long whole) => whole > 0 ? Math.Clamp((double)value / whole, 0, 1) : null;
 }

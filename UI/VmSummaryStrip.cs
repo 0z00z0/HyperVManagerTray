@@ -11,25 +11,52 @@ namespace HyperVManagerTray.UI;
 /// meter of eight cells. The label is in the tooltip.</summary>
 internal static class VmSummaryStrip
 {
-    private const int Cells = 8;
+    private const int Cells = 8, Gap = 14;
 
-    public static ControlStrip Create(IReadOnlyList<SummaryItem> items)
+    public static StackPanel Create(IReadOnlyList<SummaryItem> items)
     {
-        var strip = new ControlStrip { Spacing = 10 };
+        var rows = new StackPanel { Spacing = 6 };
+        foreach (var row in VmSummaryUi.Rows(items))
+            rows.Children.Add(VmSummaryUi.IsNetwork(row[0]) ? NetworkRow(row) : HardwareRow(row));
+        return rows;
+    }
+
+    private static ControlStrip HardwareRow(IReadOnlyList<SummaryItem> items)
+    {
+        var strip = new ControlStrip { Spacing = Gap };
         foreach (var item in items) strip.Children.Add(Item(item));
         return strip;
     }
 
+    /// <summary>Long switch names are cut short, so the address keeps its place. The tooltip has them all.</summary>
+    private static Grid NetworkRow(IReadOnlyList<SummaryItem> items)
+    {
+        var row = new Grid { ColumnSpacing = Gap, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var item in items) AddColumn(row, Item(item), gives: item.Icon == SummaryIcon.Network);
+        return row;
+    }
+
+    /// <param name="gives">Whether the column gives way when there is too little room.</param>
+    private static void AddColumn(Grid grid, FrameworkElement element, bool gives)
+    {
+        Grid.SetColumn(element, grid.ColumnDefinitions.Count);
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = gives ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        grid.Children.Add(element);
+    }
+
     private static Border Item(SummaryItem item)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        panel.Children.Add(Icon(item));
-        var value = new TextBlock { Text = item.Value, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        var panel = new Grid { ColumnSpacing = 5 };
+        AddColumn(panel, Icon(item), gives: false);
+        var value = new TextBlock
+        {
+            Text = item.Value, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+        };
         if (item.Icon == SummaryIcon.State) value.Foreground = AppColors.ForState(item.Value);
-        panel.Children.Add(value);
+        AddColumn(panel, value, gives: true);
         if (item.Note.Length > 0)
-            panel.Children.Add(new TextBlock { Text = item.Note, FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center });
-        if (item.Fraction is { } fraction) panel.Children.Add(Meter(fraction));
+            AddColumn(panel, new TextBlock { Text = item.Note, FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center }, gives: false);
+        if (item.Fraction is { } fraction) AddColumn(panel, Meter(fraction), gives: false);
 
         // A transparent background makes the gaps between the parts show the tooltip too.
         var border = new Border { Child = panel, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -62,7 +89,7 @@ internal static class VmSummaryStrip
         for (int i = 0; i < Cells; i++)
             meter.Children.Add(new Rectangle
             {
-                Width = 2, Height = 9, Fill = i < lit ? AppColors.ForLoad(fraction) : AppColors.IndicatorGreyBrush,
+                Width = 3, Height = 9, Fill = i < lit ? AppColors.ForLoad(fraction) : AppColors.IndicatorGreyBrush,
                 Opacity = i < lit ? 1 : 0.3,
             });
         return meter;

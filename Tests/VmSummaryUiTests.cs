@@ -39,6 +39,21 @@ public sealed class VmSummaryUiTests
         Assert.Equal(dynamic, memory.Tooltip.Contains("Maximum"));
     }
 
+    [Theory]
+    [InlineData(1, "192.0.2.1", new[] { SummaryIcon.Network, SummaryIcon.Address })]
+    [InlineData(1, null, new[] { SummaryIcon.Network })]
+    [InlineData(0, null, null)]
+    public void The_network_has_a_row_of_its_own(int adapters, string? address, SummaryIcon[]? network)
+    {
+        var rows = VmSummaryUi.Rows(VmSummaryUi.Items(Nothing with
+        {
+            Processors = 4, MemoryBytes = Gigabyte, Disks = 1, Adapters = adapters, Address = address,
+        }, 8, Gigabyte)).Select(r => r.Select(i => i.Icon).ToArray()).ToList();
+
+        Assert.Equal([SummaryIcon.State, SummaryIcon.Processor, SummaryIcon.Memory, SummaryIcon.Disk], rows[0]);
+        Assert.Equal(network, rows.ElementAtOrDefault(1));
+    }
+
     [Fact]
     public void Meters_compare_with_the_whole()
     {
