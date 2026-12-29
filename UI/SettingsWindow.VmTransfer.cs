@@ -84,6 +84,10 @@ internal sealed partial class SettingsWindow
                 files.Click += (_, _) => _ = GuardedAsync($"read the files of {vm.Name}", () => MoveFilesAsync(vm));
                 strip.Children.Add(files);
                 buttons.Add(files);
+                var compact = new Button { Content = "Compact…" };
+                compact.Click += (_, _) => _ = GuardedAsync($"read the disks of {vm.Name}", () => CompactDiskAsync(vm));
+                strip.Children.Add(compact);
+                buttons.Add(compact);
                 var card = new StackPanel { Spacing = 8 };
                 card.Children.Add(Row(labels.GetValueOrDefault(vm.Id) ?? vm.Name, null, strip));
                 card.Children.Add(_summaryPlaces[vm.Id] = new Border { Visibility = Visibility.Collapsed });
@@ -275,6 +279,20 @@ internal sealed partial class SettingsWindow
         await _transfers.RunAsync($"Moving the files of {files.Name}.",
             (progress, ct) => _transfers.Files.Move(vm.Id, choice.Root, choice.MakeDefault, progress, ct),
             done => done, cancelled: $"The move of {files.Name} was cancelled. Nothing was moved.");
+        if (!_closed) await LoadSummariesAsync();
+    }
+
+    private async Task CompactDiskAsync(HostVm vm)
+    {
+        var (name, disks) = await Task.Run(() => _transfers.Compactor.Read(vm.Id));
+        if (_closed) return;
+        if (await CompactDiskDialog.ShowAsync(Content.XamlRoot, DialogTheme, name, disks,
+            (path, ct) => Task.Run(() => _transfers.Compactor.UsedSpace(path, ct))) is not { } choice) return;
+
+        var file = Path.GetFileName(choice.Path);
+        await _transfers.RunAsync($"Compacting {file}.",
+            (progress, ct) => _transfers.Compactor.Compact(vm.Id, choice.Path, choice.Mode, progress, ct),
+            done => done, cancelled: $"Compacting {file} was cancelled.");
         if (!_closed) await LoadSummariesAsync();
     }
 
