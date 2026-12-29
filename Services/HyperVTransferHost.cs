@@ -97,6 +97,8 @@ public sealed partial class HyperVTransferHost(ILogger log) : IVmTransferHost
 
     public IReadOnlyList<VmFile> ReadFiles(string vmId) => new VmFilesHost(log).Read(vmId).Files;
 
+    public void SetDefaultVmFolder(string folder) => VmFilesHost.SetDefaultFolder(folder);
+
     public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
     {
         var scope = Connect();

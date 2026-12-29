@@ -31,6 +31,10 @@ public interface IVmTransferHost
     /// <summary>The folder Hyper-V keeps new VMs in.</summary>
     string DefaultVmFolder();
 
+    /// <summary>Makes <paramref name="folder"/> the folder Hyper-V keeps new VMs in. The default for virtual
+    /// hard disks is not changed.</summary>
+    void SetDefaultVmFolder(string folder);
+
     /// <summary>Registers the VM whose files lie in <paramref name="folder"/>, using them where they are.</summary>
     /// <param name="newName">Set for a copy, which also gets a new VM ID and new MAC addresses.</param>
     /// <param name="step">Told what is under way, in the words of <see cref="Helpers.ImportProgressRules"/>.</param>

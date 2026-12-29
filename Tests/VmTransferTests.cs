@@ -78,6 +78,15 @@ public sealed class VmTransferTests : IDisposable
         Assert.Equal(explained, message?.Contains("EXAMPLE-PC$") ?? false);
     }
 
+    [Theory]
+    [InlineData(@"D:\VMs", true, @"D:\VMs")]
+    [InlineData(@"D:\VMs", false, null)]
+    [InlineData(null, true, null)]
+    public void The_default_folder_is_set_only_for_another_folder_that_was_ticked(string? copyInto, bool ticked, string? expected)
+    {
+        Assert.Equal(expected, VmTransferRules.DefaultToSet(copyInto, ticked));
+    }
+
     // ── Folders ──────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -353,6 +362,7 @@ public sealed class VmTransferTests : IDisposable
 
         public bool VmExists(string vmId) => false;
         public string DefaultVmFolder() => "";
+        public void SetDefaultVmFolder(string folder) => throw new NotSupportedException();
         public ImportedVm Register(string folder, string? newName, Action<string> step, CancellationToken ct)
         {
             step(ImportProgressRules.DefineStep);

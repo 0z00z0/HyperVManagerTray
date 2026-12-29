@@ -171,7 +171,8 @@ public sealed class VmFilesHost(ILogger log)
         return Finish(scope, result, progress, ct);
     }
 
-    private static void SetDefaultFolder(string root)
+    /// <summary>Makes <paramref name="root"/> the folder Hyper-V keeps new VMs in; also used by an import.</summary>
+    internal static void SetDefaultFolder(string root)
     {
         var scope = Connect();
         using var settings = Query(scope, "SELECT * FROM Msvm_VirtualSystemManagementServiceSettingData").First();
