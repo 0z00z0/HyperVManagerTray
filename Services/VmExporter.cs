@@ -23,8 +23,7 @@ public sealed record VmExportManifest(string VmId, string VmName, bool HasVirtua
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* reported below */ }
         throw new VmTransferException(
-            "That folder is not a complete export made by this app. Choose the folder named after the VM, "
-          + $"the one that holds {FileName}.");
+            $"That folder is not a complete export. Choose the one that holds {FileName}.");
     }
 }
 
@@ -48,11 +47,11 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
     {
         var vm = Check(vmId);
         if (vm.HasVirtualTpm && string.IsNullOrEmpty(password))
-            throw new VmTransferException($"{vm.Name} has a virtual TPM, so a password is needed for its certificate files.");
+            throw new VmTransferException($"A password is needed for the virtual TPM certificates of {vm.Name}.");
 
         var folder = Path.Combine(parent, VmTransferRules.FolderName(vm.Name));
         if (Path.Exists(folder))
-            throw new VmTransferException($"{folder} already exists. Choose another folder, or move that one first. Nothing is overwritten.");
+            throw new VmTransferException($"{folder} already exists. Choose another folder.");
 
         log.LogInformation("Export: '{Vm}' ({Id}) started", vm.Name, vm.Id);
         Directory.CreateDirectory(folder);
@@ -60,7 +59,13 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
         try
         {
             if (vm.HasVirtualTpm) certificates.Export(folder, password!);
-            warning = host.ExportVm(vm.Id, folder, progress, ct);
+            try { warning = host.ExportVm(vm.Id, folder, progress, ct); }
+            catch (VmTransferException ex)
+                when (VmTransferRules.ShareAccessRefusal(folder, ex.Message, Environment.MachineName) is { } refusal)
+            {
+                log.LogWarning("Export: '{Vm}' was denied by the share: {Error}", vm.Name, ex.Message);
+                throw new VmTransferException(refusal, ex);
+            }
             ct.ThrowIfCancellationRequested();
             new VmExportManifest(vm.Id, vm.Name, vm.HasVirtualTpm, DateTimeOffset.Now).WriteTo(folder);
         }

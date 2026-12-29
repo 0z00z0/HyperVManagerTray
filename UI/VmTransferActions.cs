@@ -57,7 +57,7 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
         catch (Exception ex)
         {
             UiActivityLog.Logger.LogWarning(ex, "{Work} failed", running);
-            message = $"It did not work: {ex.Message} Details are in the UI log.";
+            message = $"It did not work: {ex.Message}";
             failed  = true;
         }
         if (failed) UiActivityLog.Logger.LogWarning("{Work} Ended with: {Message}", running, message);
@@ -74,7 +74,7 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
         if (!CanCancel) return;
         CanCancel = false;
         _cancel?.Cancel();
-        Set("Cancelling. Hyper-V may need a moment to stop.", isError: false);
+        Set("Cancelling.", isError: false);
     }
 
     private void Set(string status, bool isError)

@@ -54,6 +54,17 @@ public sealed class VmTransferTests : IDisposable
         Assert.Equal("Machine", VmExportManifest.ReadFrom(export.Folder).VmName);
     }
 
+    [Theory]
+    [InlineData(@"\\server\share\Machine", "Access is denied. (0x80070005).", true)]
+    [InlineData(@"C:\Exports\Machine", "Access is denied. (0x80070005).", false)]
+    [InlineData(@"\\server\share\Machine", "There is not enough space on the disk. (0x80070070).", false)]
+    public void Only_a_share_that_denies_access_is_explained_by_the_computer_account(string folder, string error, bool explained)
+    {
+        var message = VmTransferRules.ShareAccessRefusal(folder, error, "EXAMPLE-PC");
+
+        Assert.Equal(explained, message?.Contains("EXAMPLE-PC$") ?? false);
+    }
+
     // ── Certificates ─────────────────────────────────────────────────────────────
 
     [Fact]

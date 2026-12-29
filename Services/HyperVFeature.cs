@@ -50,8 +50,8 @@ internal static partial class HyperVFeature
         const int restartRequired = unchecked((int)0x80070BC2);
         if (result >= 0 || result == restartRequired) return;
         throw new VmTransferException(result == UnknownFeature
-            ? "This edition of Windows does not include Hyper-V, so it cannot be enabled."
-            : $"Windows could not enable Hyper-V (code 0x{result:X8}). Check that virtualisation is on in the PC's firmware settings, then try again.");
+            ? "This edition of Windows does not include Hyper-V."
+            : $"Windows could not enable Hyper-V (code 0x{result:X8}). Check that virtualisation is on in the firmware settings.");
     }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]

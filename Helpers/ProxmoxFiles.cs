@@ -25,20 +25,17 @@ public static class ProxmoxFiles
         "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/" + IsoName;
 
     public const string TpmWarning =
-        "This VM has a virtual TPM. Its contents cannot be moved to Proxmox.\n\n"
-      + "Whether Windows in the VM uses BitLocker cannot be seen from here. If it does: save the recovery key "
-      + "outside the VM, suspend BitLocker inside the VM, and shut it down fully before exporting. Without "
-      + "these steps Windows asks for the recovery key on Proxmox. Without the key, the data cannot be opened.";
+        "The virtual TPM is not moved. If the VM uses BitLocker, save its recovery key and suspend BitLocker first.";
 
     /// <summary>Why the VM cannot be exported to Proxmox, or null when it can.</summary>
     public static string? Refusal(VmHardware vm) => vm switch
     {
-        { State: "Unknown" } => $"The state of {vm.Name} could not be read, so it was not exported.",
-        { State: "Saved" } => $"{vm.Name} is saved. Proxmox cannot open its saved memory. Start it, shut it down fully, then export it again.",
-        { State: not "Off" } => $"{vm.Name} is not stopped (its state is {vm.State}). Shut it down first, then export it again. The app never stops a VM for an export.",
-        { Checkpoints: > 0 } => $"{vm.Name} has checkpoints. Apply or delete them in Hyper-V Manager first; its disks are not complete without them.",
+        { State: "Unknown" } => $"The state of {vm.Name} could not be read.",
+        { State: "Saved" } => $"{vm.Name} is saved. Start it, then shut it down fully.",
+        { State: not "Off" } => $"{vm.Name} is not stopped ({vm.State}). Shut it down first.",
+        { Checkpoints: > 0 } => $"{vm.Name} has checkpoints. Apply or delete them in Hyper-V Manager first.",
         { Disks.Count: 0 } => $"{vm.Name} has no virtual hard disk to export.",
-        { Disks.Count: > MostDisks } => $"{vm.Name} has more than {MostDisks} disks, which the Proxmox script cannot attach.",
+        { Disks.Count: > MostDisks } => $"{vm.Name} has more than {MostDisks} disks, the most the export supports.",
         _ => null,
     };
 

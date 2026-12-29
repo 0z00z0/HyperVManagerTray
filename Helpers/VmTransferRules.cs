@@ -11,9 +11,8 @@ public static class VmTransferRules
     public static string? ExportRefusal(string vmName, string state) => state switch
     {
         "Off" or "Saved" => null,
-        "Unknown" => $"The state of {vmName} could not be read, so it was not exported.",
-        _ => $"{vmName} is not stopped (its state is {state}). Shut it down or save it first, then export it "
-           + "again. The app never stops a VM for an export.",
+        "Unknown" => $"The state of {vmName} could not be read.",
+        _ => $"{vmName} is not stopped ({state}). Shut it down or save it first.",
     };
 
     /// <summary><paramref name="vmName"/> as a folder name: characters Windows does not allow become a dash.</summary>
@@ -34,29 +33,35 @@ public static class VmTransferRules
     }
 
     public const string ExportPasswordText =
-        "This VM has a virtual TPM. Two certificates on this PC open it, and the VM does not start on another "
-      + "PC without them. They are saved beside the exported VM, protected by the password chosen here.\n\n"
-      + "The password is not stored anywhere and cannot be recovered. Keep the export as safe as the VM's own "
-      + "disk: the certificates open the virtual TPM of every VM made on this PC.";
+        "Needed to import the VM. It cannot be recovered.";
 
     /// <summary>Why the list of VMs is empty, or null when it is not.</summary>
     public static string? EmptyListReason(bool enabled, bool readable, int vms) =>
-        !enabled ? "Hyper-V is not enabled on this PC, so there are no VMs to export. Import offers to enable it."
+        !enabled ? "Hyper-V is not enabled on this PC."
         : !readable ? NotAnswering
         : vms == 0 ? "There are no VMs on this PC." : null;
 
     public const string NotAnswering =
-        "Hyper-V does not answer. If it was just enabled, restart Windows first. Otherwise check that the "
-      + "service Hyper-V Virtual Machine Management is running.";
+        "Hyper-V does not answer. Restart Windows, or start the service Hyper-V Virtual Machine Management.";
 
     public const string EnableHyperVPrompt =
-        "Hyper-V is not enabled on this PC, so no VM can be imported yet.\n\n"
-      + "Enable it now? Windows has to be restarted afterwards.";
+        "Hyper-V is not enabled on this PC. Enable it now? Windows has to be restarted afterwards.";
 
     public const string RestartNeeded =
-        "Hyper-V is enabled. Restart Windows to finish, then choose Import again.";
+        "Hyper-V is enabled. Restart Windows to finish.";
 
     public static string ManagePrompt(string vmName) =>
-        $"{vmName} is imported.\n\nStart managing it? The app then reconnects its network adapter when the host "
-      + "network changes.";
+        $"{vmName} is imported. Add it to the managed VMs?";
+
+    /// <summary>What to say instead of Hyper-V's own text when a network folder denied an export; null for any
+    /// other failure. Hyper-V writes the files itself, with the PC's account rather than the user's.</summary>
+    public static string? ShareAccessRefusal(string folder, string hyperVError, string pcName) =>
+        IsNetworkPath(folder) && hyperVError.Contains("0x80070005", StringComparison.OrdinalIgnoreCase)
+            ? "Hyper-V writes with this PC's computer account, which the share denies.\n"
+            + $"Grant {pcName}$ share permission Change and NTFS permission Modify on the destination folder.\n"
+            + "Computer accounts need a domain; a workgroup PC must export to a local disk."
+            : null;
+
+    private static bool IsNetworkPath(string path) =>
+        path.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(path).DriveType == DriveType.Network;
 }

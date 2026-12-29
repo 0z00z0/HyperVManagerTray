@@ -28,9 +28,6 @@ internal sealed partial class SettingsWindow
         {
             Text = "Advanced", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 0),
         });
-        panel.Children.Add(Description(
-            "Moves a VM to another PC, or to a Proxmox server. Lists every VM on this host, managed or not. A VM "
-            + "has to be shut down before it is exported; the app never stops one."));
 
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var normal = status.Foreground;
@@ -48,8 +45,7 @@ internal sealed partial class SettingsWindow
         var import  = new Button { Content = "Import…" };
         import.Click += (_, _) => _ = GuardedAsync("import the VM", ImportVmAsync);
         buttons.Add(import);
-        panel.Children.Add(SettingRow("Import a VM",
-            "Takes the folder an export made. The VM is added to this PC; it is not started.", import));
+        panel.Children.Add(SettingRow("Import a VM", null, import));
 
         var list = new StackPanel { Spacing = 8 };
         panel.Children.Add(list);
@@ -130,7 +126,7 @@ internal sealed partial class SettingsWindow
         await _transfers.RunAsync($"Exporting {facts.Name}.",
             (progress, ct) => _transfers.Exporter.Export(vm.Id, parent, password, progress, ct),
             done => $"{facts.Name} is exported to {done.Folder}." + (done.Warning is null ? "" : $" Hyper-V added a warning: {done.Warning}"),
-            cancelled: $"The export of {facts.Name} was cancelled. The unfinished files are removed.");
+            cancelled: $"The export of {facts.Name} was cancelled.");
     }
 
     private async Task ExportToProxmoxAsync(HostVm vm)
@@ -142,15 +138,12 @@ internal sealed partial class SettingsWindow
         await _transfers.RunAsync($"Exporting {hardware.Name} for Proxmox.",
             (progress, ct) => _transfers.Proxmox.Export(vm.Id, parent, options, progress, ct),
             folder => $"{hardware.Name} is exported to {folder}. Follow {ProxmoxFiles.InstructionsName} in that folder.",
-            cancelled: $"The export of {hardware.Name} was cancelled. The unfinished files are removed.");
+            cancelled: $"The export of {hardware.Name} was cancelled.");
     }
 
     private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)
     {
         var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(DialogText(
-            "Copies the VM's disks unchanged, with a script that creates the VM on a Proxmox server and "
-            + "instructions to follow there."));
         if (vm.HasVirtualTpm) panel.Children.Add(DialogText(ProxmoxFiles.TpmWarning));
 
         var guest = new ComboBox { Header = "System in the VM", PlaceholderText = "Choose", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -163,12 +156,8 @@ internal sealed partial class SettingsWindow
         }) guest.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         panel.Children.Add(guest);
 
-        var staged = new RadioButton
-        {
-            Content = DialogText("VirtIO: faster. The script stops once while drivers are installed in Windows."),
-            IsChecked = true,
-        };
-        var compatible = new RadioButton { Content = DialogText("Compatible: slower, with no driver steps. VirtIO can be set up manually later.") };
+        var staged     = new RadioButton { Content = "VirtIO", IsChecked = true };
+        var compatible = new RadioButton { Content = "Compatible" };
         var mode = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed };
         mode.Children.Add(DialogText("Virtual disk and network card"));
         mode.Children.Add(staged);
@@ -191,7 +180,7 @@ internal sealed partial class SettingsWindow
         if (!await Task.Run(HyperVFeature.IsEnabled))
         {
             if (!NativeMethods.Confirm(VmTransferRules.EnableHyperVPrompt, AppInfo.Name)) return;
-            if (await _transfers.RunAsync("Enabling Hyper-V. This can take several minutes.",
+            if (await _transfers.RunAsync("Enabling Hyper-V.",
                 (progress, _) => { HyperVFeature.Enable(progress); return VmTransferRules.RestartNeeded; },
                 done => done, cancelled: null) is { } restart)
                 NativeMethods.Info(restart, AppInfo.Name);
@@ -212,7 +201,7 @@ internal sealed partial class SettingsWindow
         var vm = await _transfers.RunAsync($"Importing {choice.Request.CopyName ?? manifest.VmName}.",
             (progress, ct) => _transfers.Importer.Import(choice.Request, choice.Password, progress, ct),
             done => string.Join(" ", done.Notes.Prepend($"{done.Name} is imported.")),
-            cancelled: "The import was cancelled. No VM was added.");
+            cancelled: "The import was cancelled.");
         if (vm is null) return;
 
         if (NativeMethods.Confirm(VmTransferRules.ManagePrompt(vm.Name), AppInfo.Name))
@@ -262,16 +251,14 @@ internal sealed partial class SettingsWindow
         TextBox? name = null;
         if (exists)
         {
-            panel.Children.Add(DialogText(
-                $"{manifest.VmName} is already on this PC. It can be imported as a copy: a separate VM with its own "
-                + "ID and new MAC addresses. The VM already here is not changed."));
+            panel.Children.Add(DialogText($"{manifest.VmName} is already on this PC."));
             name = new TextBox { Header = "Name of the copy", Text = $"{manifest.VmName} copy", MaxLength = 100 };
             panel.Children.Add(name);
         }
 
         string? ownFolder = null;
         var byDefault = new RadioButton { Content = DialogText($"Copy to Hyper-V's default folder ({defaultFolder})"), IsChecked = true };
-        var inPlace   = new RadioButton { Content = DialogText("Use the files where they are. The VM then runs from the export folder, which has to stay.") };
+        var inPlace   = new RadioButton { Content = DialogText("Use the files where they are") };
         var ownText   = DialogText("Copy to another folder");
         var own       = new RadioButton { Content = ownText };
         var pick      = new Button { Content = "Choose folder…", IsEnabled = false };
@@ -285,9 +272,6 @@ internal sealed partial class SettingsWindow
         {
             password = new PasswordBox { Header = "Password chosen at export" };
             panel.Children.Add(password);
-            panel.Children.Add(DialogText(
-                "The certificates that open the VM's virtual TPM are added to this PC first. Certificates already "
-                + "here are left as they are."));
         }
 
         var dialog = Dialog($"Import {manifest.VmName}", panel, exists ? "Import as a copy" : "Import");
