@@ -237,6 +237,7 @@ internal sealed partial class SettingsWindow : Window
         _managedVms = new ManagedVmActions(config, notify);
 
         _transfers.Changed += OnTransferChanged;
+        Activated += OnActivatedForSummaries;
         Closed += OnClosed;
 
         // NOTHING below may throw out of the constructor: the caller only assigns the singleton and

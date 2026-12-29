@@ -1088,11 +1088,7 @@ public sealed partial class DashboardWindow : Window
         return remembered ? entry.Name : "Updating";
     }
 
-    private static Brush BrushForState(string state) =>
-        state.Equals("Running", StringComparison.OrdinalIgnoreCase) ? AppColors.IndicatorGreenBrush
-      : state.Equals("Paused",  StringComparison.OrdinalIgnoreCase)
-        || state.Equals("Saved", StringComparison.OrdinalIgnoreCase) ? AppColors.IndicatorOrangeBrush
-      :                                                                 AppColors.IndicatorGreyBrush;
+    private static Brush BrushForState(string state) => AppColors.ForState(state);
 
     private static string? SettledState(VmOpKind kind) => VmStateUi.SettledState(kind);
 
@@ -1144,10 +1140,7 @@ public sealed partial class DashboardWindow : Window
         bar.Foreground = BarBrush(fraction);
     }
 
-    private static Brush BarBrush(double fraction) =>
-        fraction <= 0.5  ? AppColors.GaugeLowBrush
-      : fraction <= 0.85 ? AppColors.GaugeMedBrush
-      :                    AppColors.GaugeHighBrush;
+    private static Brush BarBrush(double fraction) => AppColors.ForLoad(fraction);
 
     /// <summary>
     /// The VM sub-row's "switch · rule" line.

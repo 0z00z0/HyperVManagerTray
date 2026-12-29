@@ -48,6 +48,10 @@ public static class HostIdentity
     /// <summary>An identifier without surrounding braces or whitespace.</summary>
     public static string Bare(string? id) => (id ?? "").Trim().Trim('{', '}');
 
+    /// <summary>The VM ID that a per-VM settings object carries in its <c>InstanceID</c>, or null.</summary>
+    public static string? VmIdIn(string instanceId, IEnumerable<string> vmIds) =>
+        vmIds.FirstOrDefault(id => id.Length > 0 && instanceId.Contains(id, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// The VMs keyed by VM ID. Two VMs that share a name stay two entries — a map keyed by name kept only
     /// the last, which could hide a running VM from the guard that refuses a service stop. A row without

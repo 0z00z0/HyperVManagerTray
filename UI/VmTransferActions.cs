@@ -31,6 +31,8 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
     public VmImporter Importer { get; } = new(new HyperVTransferHost(UiActivityLog.Logger),
         new GuardianCertificates(UiActivityLog.Logger), UiActivityLog.Logger);
 
+    public VmSummaryReader Summaries { get; } = new(UiActivityLog.Logger);
+
     public VmFilesHost Files { get; } = new(UiActivityLog.Logger);
 
     /// <summary>Runs <paramref name="work"/> and reports how it ended. Call on the UI thread. Never throws.</summary>

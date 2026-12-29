@@ -33,6 +33,44 @@ internal static class HyperVWmi
         return files;
     }
 
+    public static IEnumerable<ManagementObject> AllVms(ManagementScope scope) =>
+        Query(scope, "SELECT * FROM Msvm_ComputerSystem WHERE Caption='Virtual Machine'");
+
+    /// <summary>The disk file, the one it depends on, and so on. Details are null for a file that could not be
+    /// read, where the list ends.</summary>
+    public static List<(string Path, DiskDetails? Details)> DiskChain(ManagementScope scope, string file)
+    {
+        var chain = new List<(string Path, DiskDetails? Details)>();
+        for (string? next = file; next is not null && !chain.Any(c => string.Equals(c.Path, next, StringComparison.OrdinalIgnoreCase));)
+        {
+            DiskDetails? details = null;
+            try { details = ReadDisk(scope, next); }
+            catch (Exception ex) when (ex is VmTransferException or ManagementException or System.Xml.XmlException) { }
+            chain.Add((next, details));
+            next = details?.Parent;
+        }
+        return chain;
+    }
+
+    /// <summary>The IPv4 address each guest reports, by VM ID.</summary>
+    public static Dictionary<string, string> GuestAddresses(ManagementScope scope, IReadOnlyCollection<string> vmIds)
+    {
+        var addresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var o in Query(scope, "SELECT InstanceID, IPAddresses FROM Msvm_GuestNetworkAdapterConfiguration"))
+            using (o)
+                if (o["IPAddresses"] is string[] reported
+                    && reported.FirstOrDefault(a => a.Contains('.') && !a.Contains(':')) is { } ipv4
+                    && HostIdentity.VmIdIn(o["InstanceID"] as string ?? "", vmIds) is { } id)
+                    addresses.TryAdd(id, ipv4);
+        return addresses;
+    }
+
+    public static long? SizeOf(string path)
+    {
+        try { return new FileInfo(path) is { Exists: true } file ? file.Length : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>The folder Hyper-V keeps new VMs in, or null when it does not say.</summary>
     public static string? DefaultVmFolder(ManagementScope scope)
     {

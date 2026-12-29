@@ -15,6 +15,8 @@ internal static class AppColors
     internal static readonly Color Grey   = Color.FromArgb(255, 0x9E, 0x9E, 0x9E);  // off
     internal static readonly Color DangerRed = Color.FromArgb(255, 0xE2, 0x00, 0x1A); // high load / error
 
+    internal static readonly Color Blue = Color.FromArgb(255, 0x3B, 0x7E, 0xC4);      // the app icon and the navigation icons
+
     // ── Badge backgrounds (semi-transparent fills) ──────────────────────────────
     internal static readonly SolidColorBrush BadgeActiveBrush   = new(Color.FromArgb(20, 0x10, 0xB9, 0x81));
     internal static readonly SolidColorBrush BadgeInactiveBrush = new(Color.FromArgb(12, 0x80, 0x80, 0x80));
@@ -29,4 +31,19 @@ internal static class AppColors
     internal static readonly SolidColorBrush GaugeLowBrush  = new(Green);      // ≤ 50 %
     internal static readonly SolidColorBrush GaugeMedBrush  = new(Orange);     // ≤ 85 %
     internal static readonly SolidColorBrush GaugeHighBrush = new(DangerRed);  // > 85 %
+
+    // ── Icons beside a value ────────────────────────────────────────────────────
+    internal static readonly SolidColorBrush IconBrush = new(Blue);
+
+    /// <summary>The colour of a meter that is <paramref name="fraction"/> full.</summary>
+    internal static SolidColorBrush ForLoad(double fraction) =>
+        fraction <= 0.5 ? GaugeLowBrush : fraction <= 0.85 ? GaugeMedBrush : GaugeHighBrush;
+
+    /// <summary>The colour of a VM state, as <see cref="WmiVmMapper.MapState"/> names it.</summary>
+    internal static SolidColorBrush ForState(string state) => state.ToUpperInvariant() switch
+    {
+        "RUNNING"           => IndicatorGreenBrush,
+        "PAUSED" or "SAVED" => IndicatorOrangeBrush,
+        _                   => IndicatorGreyBrush,
+    };
 }

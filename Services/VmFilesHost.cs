@@ -182,7 +182,7 @@ public sealed class VmFilesHost(ILogger log)
     private static List<string> PathsOfOtherVms(ManagementScope scope, string vmId)
     {
         var paths = new List<string>();
-        foreach (var vm in Query(scope, "SELECT * FROM Msvm_ComputerSystem WHERE Caption='Virtual Machine'"))
+        foreach (var vm in AllVms(scope))
             using (vm)
             {
                 if (HostIdentity.Same(vm["Name"] as string, vmId)) continue;
@@ -194,15 +194,13 @@ public sealed class VmFilesHost(ILogger log)
     }
 
     /// <summary>The disks in <paramref name="named"/> and every disk they depend on, each once.</summary>
-    private List<VmFile> DisksFrom(ManagementScope scope, List<string> named)
+    private static List<VmFile> DisksFrom(ManagementScope scope, List<string> named)
     {
         var mine  = named.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var files = new Dictionary<string, VmFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var disk in named)
         {
-            var chain = new List<string>();
-            for (string? next = disk; next is not null && !chain.Contains(next, StringComparer.OrdinalIgnoreCase); next = ParentOf(scope, next))
-                chain.Add(next);
+            var chain = DiskChain(scope, disk).Select(c => c.Path).ToList();
             // The checkpoint files of a disk are shown under the name of the disk they started from.
             bool IsMine(string path) => mine.Contains(path) || path.EndsWith(".avhdx", StringComparison.OrdinalIgnoreCase);
             var group = chain.Last(IsMine);
@@ -210,16 +208,6 @@ public sealed class VmFilesHost(ILogger log)
                 files.TryAdd(path, new VmFile(IsMine(path) ? VmFileKind.Disk : VmFileKind.ParentDisk, group, path, SizeOf(path)));
         }
         return [.. files.Values];
-    }
-
-    private string? ParentOf(ManagementScope scope, string path)
-    {
-        try { return ReadDisk(scope, path).Parent; }
-        catch (Exception ex)
-        {
-            log.LogWarning(ex, "Files: a disk could not be read");
-            return null;
-        }
     }
 
     private static bool UsesPhysicalDisk(ManagementObject settings)
@@ -239,12 +227,6 @@ public sealed class VmFilesHost(ILogger log)
         return found.Append(file).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(f => string.Equals(f, file, StringComparison.OrdinalIgnoreCase))
             .Select(f => new VmFile(kind, "", f, SizeOf(f)));
-    }
-
-    private static long? SizeOf(string path)
-    {
-        try { return new FileInfo(path) is { Exists: true } file ? file.Length : null; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static string Text(ManagementObject from, string property) => from[property] as string ?? "";

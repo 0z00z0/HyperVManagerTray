@@ -738,13 +738,8 @@ public sealed class VmService : IDisposable
     /// storage, network port allocation, …) embed the owning VM's ID inside their InstanceID, so matching
     /// is a substring test against each VM's ID — the same pattern every read below needs.
     /// </summary>
-    private static string? MatchVm(string instanceId, IReadOnlyDictionary<string, VmRow> vms)
-    {
-        foreach (var id in vms.Keys)
-            if (id.Length > 0 && instanceId.Contains(id, StringComparison.OrdinalIgnoreCase))
-                return id;
-        return null;
-    }
+    private static string? MatchVm(string instanceId, IReadOnlyDictionary<string, VmRow> vms) =>
+        HostIdentity.VmIdIn(instanceId, vms.Keys);
 
     private Dictionary<string, (int Cpu, long MemMb, ulong UptimeMs, string? JobStatus)> ReadSummaries(ManagementScope scope)
     {
@@ -1074,23 +1069,12 @@ public sealed class VmService : IDisposable
 
     private Dictionary<string, string> ReadIps(ManagementScope scope, IReadOnlyDictionary<string, VmRow> vms)
     {
-        var ips = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        try
+        try { return HyperVWmi.GuestAddresses(scope, [.. vms.Keys]); }
+        catch (Exception ex)
         {
-            using var s = new ManagementObjectSearcher(scope, new ObjectQuery(
-                "SELECT InstanceID, IPAddresses FROM Msvm_GuestNetworkAdapterConfiguration"), WmiLimits.Enumeration());
-            foreach (ManagementObject o in s.Get())
-                using (o)
-                {
-                    if (o["IPAddresses"] is not string[] addrs) continue;
-                    var ipv4 = addrs.FirstOrDefault(a => a.Contains('.') && !a.Contains(':'));
-                    if (ipv4 is null) continue;
-                    if (MatchVm(o["InstanceID"] as string ?? "", vms) is { } id)
-                        ips.TryAdd(id, ipv4);
-                }
+            _logger.LogWarning(ex, "Guest IP read failed");
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception ex) { _logger.LogWarning(ex, "Guest IP read failed"); }
-        return ips;
     }
 
     // ── Power actions (job-tracked, non-blocking) ────────────────────────────────

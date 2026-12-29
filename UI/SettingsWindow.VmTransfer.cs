@@ -15,6 +15,12 @@ internal sealed partial class SettingsWindow
     // Redraws the progress and the buttons. Replaced with the section, so it never touches old controls.
     private Action? _refreshTransfer;
 
+    // The hardware line of each VM shown, by VM ID, and what was last read for it. UI thread only.
+    private readonly Dictionary<string, Border> _summaryPlaces = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyDictionary<string, VmSummary> _summaries = new Dictionary<string, VmSummary>();
+    private bool     _summariesLoading;
+    private DateTime _summariesRead;
+
     // Where both kinds of export go, as typed. Never saved; the window takes it along when it closes.
     private string _exportDestination = "";
 
@@ -60,6 +66,7 @@ internal sealed partial class SettingsWindow
         _consumerSink.Add(snapshot =>
         {
             list.Children.Clear();
+            _summaryPlaces.Clear();
             buttons.RemoveAll(b => b != import);
             var labels = HostIdentity.Labels(snapshot.HyperV.Vms.Select(v => (v.Id, v.Name)));
             foreach (var vm in snapshot.HyperV.Vms)
@@ -77,11 +84,16 @@ internal sealed partial class SettingsWindow
                 files.Click += (_, _) => _ = GuardedAsync($"read the files of {vm.Name}", () => MoveFilesAsync(vm));
                 strip.Children.Add(files);
                 buttons.Add(files);
-                list.Children.Add(SettingRow(labels.GetValueOrDefault(vm.Id) ?? vm.Name, null, strip));
+                var card = new StackPanel { Spacing = 8 };
+                card.Children.Add(Row(labels.GetValueOrDefault(vm.Id) ?? vm.Name, null, strip));
+                card.Children.Add(_summaryPlaces[vm.Id] = new Border { Visibility = Visibility.Collapsed });
+                list.Children.Add(Card(card));
             }
             if (snapshot.HyperV.Vms.Count == 0)
                 _ = GuardedAsync("read whether Hyper-V is enabled", () => ExplainEmptyListAsync(list, snapshot.HyperV));
             _refreshTransfer?.Invoke();
+            ShowSummaries();
+            _ = LoadSummariesAsync();
         });
 
         _refreshTransfer = () =>
@@ -98,6 +110,42 @@ internal sealed partial class SettingsWindow
         };
         _refreshTransfer();
         return panel;
+    }
+
+    private void ShowSummaries()
+    {
+        var hostMemory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        foreach (var (id, place) in _summaryPlaces)
+        {
+            var known = _summaries.TryGetValue(id, out var vm);
+            place.Child      = known ? VmSummaryStrip.Create(VmSummaryUi.Items(vm!, Environment.ProcessorCount, hostMemory)) : null;
+            place.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>Reads every VM's hardware once, off the UI thread. A read already under way is not repeated.</summary>
+    private async Task LoadSummariesAsync()
+    {
+        if (_summariesLoading) return;
+        _summariesLoading = true;
+        try
+        {
+            var read = await Task.Run(_transfers.Summaries.ReadAll);
+            if (_closed) return;
+            _summaries     = read;
+            _summariesRead = DateTime.UtcNow;
+            ShowSummaries();
+        }
+        catch (Exception ex) { AppInfo.AppendCrashLogLine("SettingsWindow", $"hardware summary: {ex}"); }
+        finally { _summariesLoading = false; }
+    }
+
+    // The state and address may have changed while another window was in use.
+    private void OnActivatedForSummaries(object sender, WindowActivatedEventArgs e)
+    {
+        if (e.WindowActivationState != WindowActivationState.Deactivated && _summaryPlaces.Count > 0
+            && DateTime.UtcNow - _summariesRead > TimeSpan.FromSeconds(10))
+            _ = LoadSummariesAsync();
     }
 
     private Border BuildDestinationCard()
@@ -227,6 +275,7 @@ internal sealed partial class SettingsWindow
         await _transfers.RunAsync($"Moving the files of {files.Name}.",
             (progress, ct) => _transfers.Files.Move(vm.Id, choice.Root, choice.MakeDefault, progress, ct),
             done => done, cancelled: $"The move of {files.Name} was cancelled. Nothing was moved.");
+        if (!_closed) await LoadSummariesAsync();
     }
 
     private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)
