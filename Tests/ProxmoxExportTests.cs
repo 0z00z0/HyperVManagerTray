@@ -88,12 +88,13 @@ public sealed class ProxmoxExportTests : IDisposable
     private string Output => Path.Combine(_folder, "Test machine for Proxmox");
 
     private void Export(VmHardware vm) =>
-        new ProxmoxExporter(new FakeHost(vm), NullLogger.Instance).Export("id", _folder, Staged, new Progress<int>(), default);
+        new ProxmoxExporter(new FakeHost(vm), NullLogger.Instance).Export("id", _folder, Staged, new Progress<ExportProgress>(), default);
 
     private sealed class FakeHost(VmHardware vm) : IVmTransferHost
     {
         public VmHardware ReadHardware(string vmId) => vm;
         public VmTransferFacts Read(string vmId) => throw new NotSupportedException();
+        public IReadOnlyList<VmFile> ReadFiles(string vmId) => throw new NotSupportedException();
         public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct) => throw new NotSupportedException();
         public bool VmExists(string vmId) => throw new NotSupportedException();
         public string DefaultVmFolder() => throw new NotSupportedException();

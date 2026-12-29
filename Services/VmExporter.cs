@@ -44,7 +44,7 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
 
     /// <summary>Exports into a new folder in <paramref name="parent"/>. A failure or cancel leaves nothing.</summary>
     /// <param name="password">Protects the certificate files; needed only for a VM with a virtual TPM.</param>
-    public VmExport Export(string vmId, string parent, string? password, IProgress<int> progress, CancellationToken ct)
+    public VmExport Export(string vmId, string parent, string? password, IProgress<ExportProgress> progress, CancellationToken ct)
     {
         var vm = Check(vmId);
         if (vm.HasVirtualTpm && string.IsNullOrEmpty(password))
@@ -60,7 +60,8 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
         try
         {
             if (vm.HasVirtualTpm) certificates.Export(folder, password!);
-            try { warning = host.ExportVm(vm.Id, folder, progress, ct); }
+            using var perDisk = new ExportFolderProgress(FilesOf(vm), folder, progress);
+            try { warning = host.ExportVm(vm.Id, folder, perDisk, ct); }
             catch (VmTransferException ex)
                 when (VmTransferRules.ShareAccessRefusal(folder, ex.Message, Environment.MachineName) is { } refusal)
             {
@@ -77,6 +78,17 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
         }
         log.LogInformation("Export: '{Vm}' ({Id}) complete", vm.Name, vm.Id);
         return new VmExport(folder, warning);
+    }
+
+    /// <summary>The files to show progress for. An export is not stopped because they cannot be read.</summary>
+    private IReadOnlyList<VmFile> FilesOf(VmTransferFacts vm)
+    {
+        try { return host.ReadFiles(vm.Id); }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Export: the files of '{Vm}' could not be read, so only the total is shown", vm.Name);
+            return [];
+        }
     }
 }
 

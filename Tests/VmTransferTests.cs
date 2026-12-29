@@ -142,7 +142,7 @@ public sealed class VmTransferTests : IDisposable
 
     // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-    private static readonly IProgress<int> Ignore = new Progress<int>();
+    private static readonly IProgress<ExportProgress> Ignore = new Progress<ExportProgress>();
 
     private GuardianCertificates Certificates(TestStore? store = null) =>
         new((store ?? _store).Open, X509KeyStorageFlags.UserKeySet, _log);
@@ -156,6 +156,9 @@ public sealed class VmTransferTests : IDisposable
         public VmTransferFacts Read(string vmId) => new(vmId, "Machine", state, HasVirtualTpm: false);
 
         public VmHardware ReadHardware(string vmId) => throw new NotSupportedException();
+
+        // An export does not depend on the figures it shows.
+        public IReadOnlyList<VmFile> ReadFiles(string vmId) => throw new NotSupportedException();
 
         public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
         {

@@ -41,11 +41,13 @@ internal sealed partial class SettingsWindow
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var normal = status.Foreground;
         var bar    = new ProgressBar { Maximum = 100 };
+        var figures = new ExportProgressView();
         var cancel = new Button { Content = "Cancel" };
         cancel.Click += (_, _) => _transfers.Cancel();
         var progress = new StackPanel { Spacing = 8 };
         progress.Children.Add(status);
         progress.Children.Add(bar);
+        progress.Children.Add(figures.Root);
         progress.Children.Add(cancel);
         var progressCard = SettingsStyle.Card(progress);
         panel.Children.Add(progressCard);
@@ -101,6 +103,7 @@ internal sealed partial class SettingsWindow
             // Copying reports a percentage; a short step does not, and then the bar only shows activity.
             bar.IsIndeterminate = _transfers.Percent == 0;
             bar.Value           = _transfers.Percent;
+            figures.Show(_transfers.Export, _transfers.Elapsed);
             cancel.Visibility = _transfers.CanCancel ? Visibility.Visible : Visibility.Collapsed;
             foreach (var button in buttons) button.IsEnabled = !_transfers.Busy;
         };

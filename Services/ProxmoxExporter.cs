@@ -17,7 +17,7 @@ public sealed class ProxmoxExporter(IVmTransferHost host, ILogger log)
 
     /// <summary>Exports into a folder in <paramref name="parent"/>. A failure or cancel leaves nothing.</summary>
     /// <returns>The folder.</returns>
-    public string Export(string vmId, string parent, ProxmoxOptions options, IProgress<int> progress, CancellationToken ct)
+    public string Export(string vmId, string parent, ProxmoxOptions options, IProgress<ExportProgress> progress, CancellationToken ct)
     {
         var vm     = Check(vmId);
         var folder = Path.Combine(parent, VmTransferRules.FolderName(vm.Name) + " for Proxmox");
@@ -28,7 +28,9 @@ public sealed class ProxmoxExporter(IVmTransferHost host, ILogger log)
         Directory.CreateDirectory(folder);
         try
         {
-            FolderCopy.CopyFiles([.. vm.Disks.Select((disk, i) => (disk, Path.Combine(folder, ProxmoxFiles.DiskName(vm, i))))], progress, ct);
+            var disks = vm.Disks.Select(disk => new VmFile(VmFileKind.Disk, disk, disk, new FileInfo(disk).Length)).ToList();
+            FolderCopy.CopyFiles([.. vm.Disks.Select((disk, i) => (disk, Path.Combine(folder, ProxmoxFiles.DiskName(vm, i))))],
+                copied => progress.Report(ExportProgressRules.FromSizes(disks, [.. copied.Select(bytes => (long?)bytes)])), ct);
             Check(vmId);   // started during the copy means the disks do not belong together
 
             var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

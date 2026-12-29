@@ -18,6 +18,9 @@ public interface IVmTransferHost
     /// <exception cref="Helpers.VmTransferException">The VM is not on this host, or a disk cannot be moved.</exception>
     Helpers.VmHardware ReadHardware(string vmId);
 
+    /// <summary>The files the VM consists of, with their sizes.</summary>
+    IReadOnlyList<Helpers.VmFile> ReadFiles(string vmId);
+
     /// <summary>Exports the VM into a new subfolder of <paramref name="folder"/>. Returns only when Hyper-V
     /// has stopped writing, a cancelled export included.</summary>
     /// <returns>Hyper-V's warning when it finished with one, else null.</returns>

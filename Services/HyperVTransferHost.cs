@@ -95,6 +95,8 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
             ?? throw new VmTransferException("Hyper-V did not say where it keeps new VMs, so nothing was imported.");
     }
 
+    public IReadOnlyList<VmFile> ReadFiles(string vmId) => new VmFilesHost(log).Read(vmId).Files;
+
     public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
     {
         var scope = Connect();

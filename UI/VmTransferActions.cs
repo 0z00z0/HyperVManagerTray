@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using HyperVManagerTray.Helpers;
@@ -12,11 +13,16 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
     private static string Title => $"{AppInfo.Name} — virtual machines";
 
     private CancellationTokenSource? _cancel;
+    private readonly Stopwatch _clock = new();
 
     /// <summary>What is running, or how the last one ended. Read and written on the UI thread.</summary>
     public string Status  { get; private set; } = "";
     public bool   IsError { get; private set; }
     public int    Percent { get; private set; }
+
+    /// <summary>The figures of the export that is running, else null.</summary>
+    public ExportProgress? Export { get; private set; }
+    public TimeSpan Elapsed => _clock.Elapsed;
     public bool   Busy    => _cancel is not null;
     public bool   CanCancel { get; private set; }
 
@@ -40,16 +46,27 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
     /// <summary>Runs <paramref name="work"/> and reports how it ended. Call on the UI thread. Never throws.</summary>
     /// <param name="cancelled">The sentence for a cancel; null when the work cannot be cancelled.</param>
     /// <returns>The result, or null when it failed, was cancelled, or something else is running.</returns>
-    public async Task<T?> RunAsync<T>(string running, Func<IProgress<int>, CancellationToken, T> work,
+    public async Task<T?> RunAsync<T>(string running, Func<UiProgress, CancellationToken, T> work,
         Func<T, string> outcome, string? cancelled) where T : class
     {
         if (Busy) return null;
         using var cancel = _cancel = new CancellationTokenSource();
         CanCancel = cancelled is not null;
         Percent   = 0;
+        _clock.Restart();
         Set(running, isError: false);
 
-        var progress = new UiProgress(ui, percent => { Percent = percent; if (Busy) Changed?.Invoke(); });
+        var progress = new UiProgress(ui, (percent, export) =>
+        {
+            if (_cancel != cancel) return;
+            (Percent, Export) = (percent, export);
+            Changed?.Invoke();
+        });
+        // Keeps the elapsed time moving while a copy reports nothing.
+        var tick = ui.CreateTimer();
+        tick.Interval = TimeSpan.FromSeconds(1);
+        tick.Tick += (_, _) => { if (Export is not null) Changed?.Invoke(); };
+        tick.Start();
         T? result = null;
         string message;
         bool failed = false;
@@ -68,7 +85,9 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
         }
         if (failed) UiActivityLog.Logger.LogWarning("{Work} Ended with: {Message}", running, message);
 
+        tick.Stop();
         _cancel   = null;
+        Export    = null;
         CanCancel = false;
         Set(message, failed);
         notify(Title, message, failed);
@@ -90,8 +109,10 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
         Changed?.Invoke();
     }
 
-    private sealed class UiProgress(DispatcherQueue ui, Action<int> show) : IProgress<int>
+    /// <summary>Takes a plain percentage, or the figures of an export, from any thread.</summary>
+    internal sealed class UiProgress(DispatcherQueue ui, Action<int, ExportProgress?> show) : IProgress<int>, IProgress<ExportProgress>
     {
-        public void Report(int value) => ui.TryEnqueue(() => show(value));
+        public void Report(int value) => ui.TryEnqueue(() => show(value, null));
+        public void Report(ExportProgress value) => ui.TryEnqueue(() => show(value.Percent, value));
     }
 }
