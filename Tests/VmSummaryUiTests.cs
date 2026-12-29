@@ -22,6 +22,23 @@ public sealed class VmSummaryUiTests
         Assert.Null(disk.Fraction);
     }
 
+    [Theory]
+    [InlineData(false, 1024, 16384, "")]
+    [InlineData(true, 1024, 16384, "1–16 GB")]
+    [InlineData(true, 512, 16384, "512 MB–16 GB")]
+    [InlineData(true, 1024, 1048576, "1 GB–no limit")]   // what Hyper-V stores when no maximum was set
+    public void Dynamic_memory_shows_its_limits(bool dynamic, long minimum, long maximum, string note)
+    {
+        var memory = VmSummaryUi.Items(Nothing with
+        {
+            MemoryBytes = 8 * Gigabyte, DynamicMemory = dynamic, MinimumMemory = minimum << 20, MaximumMemory = maximum << 20,
+        }, 8, 32 * Gigabyte)[1];
+
+        Assert.Equal("8 GB", memory.Value);
+        Assert.Equal(note, memory.Note);
+        Assert.Equal(dynamic, memory.Tooltip.Contains("Maximum"));
+    }
+
     [Fact]
     public void Meters_compare_with_the_whole()
     {

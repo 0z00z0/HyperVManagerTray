@@ -37,12 +37,19 @@ public static class VmTransferRules
 
     public static readonly string AdvancedText = Bullets(
         "Lists every VM on this PC, managed or not.",
-        "Export moves a VM to another PC, and Export to Proxmox to a Proxmox server.",
+        "Export copies a VM for Hyper-V on another PC or for a Proxmox server.",
         "Files shows where a VM is kept and moves it on this PC. Compact shrinks its disk files.",
-        "A VM must be shut down or saved before Export, and shut down before Export to Proxmox. The app never stops a VM without asking.");
+        "A VM must be shut down or saved before an export to Hyper-V, and shut down before an export to Proxmox. The app never stops a VM without asking.");
+
+    public static readonly string PlatformHelpText = Bullets(
+        "Hyper-V: a complete copy of the VM, for Import on another PC.",
+        "Proxmox: the disks and a script that creates the VM there.",
+        "Instructions to follow are saved with a Proxmox export.",
+        "Hyper-V needs the VM shut down or saved.",
+        "Proxmox needs the VM shut down, with no checkpoints.");
 
     public static readonly string DestinationText = Bullets(
-        "Used by Export and Export to Proxmox. Each VM gets its own folder there.",
+        "Used for Hyper-V and Proxmox. Each VM gets its own folder there.",
         @"A fixed physical disk, or a network path such as \\server\share.",
         "Kept until Settings closes.");
 

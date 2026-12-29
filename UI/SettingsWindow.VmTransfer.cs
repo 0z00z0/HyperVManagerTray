@@ -11,6 +11,7 @@ namespace HyperVManagerTray.UI;
 internal sealed partial class SettingsWindow
 {
     private readonly VmTransferActions _transfers;
+    private bool _filesOpen;
 
     // Redraws the progress and the buttons. Replaced with the section, so it never touches old controls.
     private Action? _refreshTransfer;
@@ -76,10 +77,6 @@ internal sealed partial class SettingsWindow
                 export.Click += (_, _) => _ = GuardedAsync($"export {vm.Name}", () => ExportVmAsync(vm));
                 strip.Children.Add(export);
                 buttons.Add(export);
-                var proxmox = new Button { Content = "Export to Proxmox…" };
-                proxmox.Click += (_, _) => _ = GuardedAsync($"export {vm.Name} to Proxmox", () => ExportToProxmoxAsync(vm));
-                strip.Children.Add(proxmox);
-                buttons.Add(proxmox);
                 var files = new Button { Content = "Files…" };
                 files.Click += (_, _) => _ = GuardedAsync($"read the files of {vm.Name}", () => MoveFilesAsync(vm));
                 strip.Children.Add(files);
@@ -225,10 +222,17 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    private Task<string?> PickFolderAsync(string title, string button, string? start = null, Func<string, string?>? refusal = null) =>
-        FolderDialog.PickAsync(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id), title, button, start, refusal);
+    private Task<string?> PickFolderAsync(string title, string button, string? start = null, Func<string, string?>? refusal = null,
+        nint? owner = null) =>
+        FolderDialog.PickAsync(owner ?? Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id), title, button, start, refusal);
 
     private async Task ExportVmAsync(HostVm vm)
+    {
+        if (await ExportPlatformDialog.ShowAsync(Content.XamlRoot, DialogTheme, vm.Name) is not { } platform || _closed) return;
+        await (platform == ExportPlatform.Proxmox ? ExportToProxmoxAsync(vm) : ExportToHyperVAsync(vm));
+    }
+
+    private async Task ExportToHyperVAsync(HostVm vm)
     {
         // Refused before anything is asked, and again by the exporter when the work starts.
         var facts  = await Task.Run(() => _transfers.Exporter.Check(vm.Id));
@@ -261,12 +265,21 @@ internal sealed partial class SettingsWindow
 
     private async Task MoveFilesAsync(HostVm vm)
     {
+        // A second click while the files are read would open a second window.
+        if (_filesOpen) return;
+        _filesOpen = true;
+        try { await AskAndMoveFilesAsync(vm); }
+        finally { _filesOpen = false; }
+    }
+
+    private async Task AskAndMoveFilesAsync(HostVm vm)
+    {
         var (files, defaultRoot) = await Task.Run(() => (_transfers.Files.Read(vm.Id), _transfers.Files.DefaultFolder()));
         if (_closed) return;
-        var choice = await VmFilesDialog.ShowAsync(Content.XamlRoot, DialogTheme, files, defaultRoot,
+        var choice = await VmFilesDialog.ShowAsync(this, DialogTheme, files, defaultRoot,
             root => Task.Run(() => _transfers.Files.Refusal(files, root)),
-            () => PickFolderAsync("Choose where to keep the VM", "Keep it here", FolderDialog.ThisPc,
-                path => ExportDestination.IsShare(path) ? "Choose a folder on a disk in this PC." : DestinationRefusal(path)));
+            owner => PickFolderAsync("Choose where to keep the VM", "Keep it here", FolderDialog.ThisPc,
+                path => ExportDestination.IsShare(path) ? "Choose a folder on a disk in this PC." : DestinationRefusal(path), owner));
         if (choice is null || _closed) return;
 
         if (files.State == "Running")

@@ -1,3 +1,4 @@
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -8,8 +9,12 @@ namespace HyperVManagerTray.UI;
 /// <summary>The (i) control: explains the process beside it when chosen.</summary>
 internal static class InfoButton
 {
+    /// <param name="text">Short lines: none is wrapped.</param>
     public static Button Create(string text)
     {
+        // The standard flyout is too narrow for a whole line.
+        var wide = new Style(typeof(FlyoutPresenter));
+        wide.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 720.0));
         var button = new Button
         {
             Content         = new FontIcon { Glyph = "\uE946", FontSize = 14 },
@@ -19,7 +24,10 @@ internal static class InfoButton
             VerticalAlignment = VerticalAlignment.Center,
             Flyout = new Flyout
             {
-                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 340 },
+                // The weight is stated, because a flyout takes over that of the title it opens from.
+                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.NoWrap, FontWeight = FontWeights.Normal },
+                FlyoutPresenterStyle      = wide,
+                ShouldConstrainToRootBounds = false,
             },
         };
         AutomationProperties.SetName(button, "Information");

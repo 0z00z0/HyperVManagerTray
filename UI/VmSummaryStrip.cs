@@ -15,14 +15,14 @@ internal static class VmSummaryStrip
 
     public static ControlStrip Create(IReadOnlyList<SummaryItem> items)
     {
-        var strip = new ControlStrip { Spacing = 14 };
+        var strip = new ControlStrip { Spacing = 10 };
         foreach (var item in items) strip.Children.Add(Item(item));
         return strip;
     }
 
     private static Border Item(SummaryItem item)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         panel.Children.Add(Icon(item));
         var value = new TextBlock { Text = item.Value, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
         if (item.Icon == SummaryIcon.State) value.Foreground = AppColors.ForState(item.Value);
@@ -62,7 +62,7 @@ internal static class VmSummaryStrip
         for (int i = 0; i < Cells; i++)
             meter.Children.Add(new Rectangle
             {
-                Width = 3, Height = 9, Fill = i < lit ? AppColors.ForLoad(fraction) : AppColors.IndicatorGreyBrush,
+                Width = 2, Height = 9, Fill = i < lit ? AppColors.ForLoad(fraction) : AppColors.IndicatorGreyBrush,
                 Opacity = i < lit ? 1 : 0.3,
             });
         return meter;

@@ -33,10 +33,13 @@ public sealed record VmFileRow(string Label, string Path, string Details, long? 
 public static class VmStorageRules
 {
     public static readonly string HelpText = VmTransferRules.Bullets(
-        "Moves the configuration, checkpoints and virtual disks to one folder named after the VM.",
-        "The VM must be shut down or saved. A running VM is shut down only after a question.",
-        "Each file is copied, then the original is deleted, so the disk needs space for both.",
-        "Empty folders in the VM's old folder are deleted. Nothing else is.",
+        "Moves the configuration, checkpoints and disks to one folder.",
+        "The folder is named after the VM.",
+        "The VM must be shut down or saved.",
+        "A running VM is shut down only after a question.",
+        "Each file is copied, then the original is deleted.",
+        "The target disk needs space for all the files.",
+        "Only empty folders are deleted from the VM's old folder.",
         "A parent disk shared with other VMs stays where it is.");
 
     public const string DefaultFolderText = "Applies to all new VMs on this PC until it is changed.";
@@ -71,6 +74,10 @@ public static class VmStorageRules
     /// <summary>Why a VM in <paramref name="state"/> cannot be moved even after a shutdown, or null.</summary>
     public static string? StateRefusal(string vmName, string state) =>
         state == "Running" ? null : StoppedRefusal(vmName, state);
+
+    /// <summary><see cref="StateRefusal"/> once a folder is chosen. Before that nothing is refused.</summary>
+    public static string? ChoiceRefusal(string? root, string vmName, string state) =>
+        root is null ? null : StateRefusal(vmName, state);
 
     /// <summary>Why the files of a VM in <paramref name="state"/> cannot be changed now, or null.</summary>
     public static string? StoppedRefusal(string vmName, string state) => state is "Off" or "Saved" ? null

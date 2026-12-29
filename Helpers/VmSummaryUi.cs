@@ -17,6 +17,9 @@ public sealed record SummaryItem(SummaryIcon Icon, string Value, string Note, st
 /// <summary>What the hardware line of a VM says. Pure, so it is testable.</summary>
 public static class VmSummaryUi
 {
+    /// <summary>What Hyper-V stores as the maximum when none was set: 1048576 MB.</summary>
+    public const long NoMaximum = 1L << 40;
+
     /// <param name="hostProcessors">Logical processors in this PC.</param>
     /// <param name="hostMemory">Bytes of memory in this PC.</param>
     public static IReadOnlyList<SummaryItem> Items(VmSummary vm, int hostProcessors, long hostMemory)
@@ -27,9 +30,10 @@ public static class VmSummaryUi
             items.Add(new(SummaryIcon.Processor, $"{vm.Processors}", "",
                 $"Virtual processors: {vm.Processors}\nLogical processors in this PC: {hostProcessors}", Part(vm.Processors, hostProcessors)));
         if (vm.MemoryBytes > 0)
-            items.Add(new(SummaryIcon.Memory, Size(vm.MemoryBytes), vm.DynamicMemory ? "dynamic" : "",
+            items.Add(new(SummaryIcon.Memory, Size(vm.MemoryBytes), vm.DynamicMemory ? Range(vm.MinimumMemory, vm.MaximumMemory) : "",
                 (vm.DynamicMemory
-                    ? $"Memory at start: {Size(vm.MemoryBytes)}\nDynamic, from {Size(vm.MinimumMemory)} to {Size(vm.MaximumMemory)}"
+                    ? $"Dynamic memory\nAt start: {Size(vm.MemoryBytes)}\nMinimum: {Size(vm.MinimumMemory)}\nMaximum: "
+                        + (vm.MaximumMemory >= NoMaximum ? "no limit" : Size(vm.MaximumMemory))
                     : $"Memory: {Size(vm.MemoryBytes)}") + $"\nMemory in this PC: {Size(hostMemory)}", Part(vm.MemoryBytes, hostMemory)));
         if (vm.Disks > 0)
             items.Add(new(SummaryIcon.Disk, vm.DiskBytes is { } bytes ? $"{vm.Disks} · {Size(bytes)}" : $"{vm.Disks} · –", "",
@@ -46,7 +50,16 @@ public static class VmSummaryUi
         return items;
     }
 
-    private static string Size(long bytes) => VmStorageRules.SizeText(bytes);
+    /// <summary>The limits of dynamic memory. A unit they share is said once.</summary>
+    private static string Range(long minimum, long maximum)
+    {
+        var (from, to) = (Size(minimum), maximum >= NoMaximum ? "no limit" : Size(maximum));
+        return (from[^2..] == to[^2..] ? from[..^3] : from) + "–" + to;
+    }
+
+    // Shorter than elsewhere, so the line has room: a decimal only where it says something.
+    private static string Size(long bytes) => bytes >= 1L << 30
+        ? $"{bytes / (double)(1L << 30):#,0.#} GB" : $"{bytes / (double)(1L << 20):0} MB";
 
     private static double? Part(long value, long whole) => whole > 0 ? Math.Clamp((double)value / whole, 0, 1) : null;
 }

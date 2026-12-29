@@ -10,11 +10,14 @@ public sealed record CompactableDisk(string Path, long? FileSize, long? Capacity
 public static class DiskCompactRules
 {
     public static readonly string HelpText = VmTransferRules.Bullets(
-        "Shrinks the disk's file by freeing space the VM no longer uses. The VM's own files are kept.",
+        "Shrinks the disk's file by freeing space the VM no longer uses.",
+        "The files inside the VM are kept.",
         "Every method is safe while the VM is shut down or saved.",
-        "Quick, Full and Trim attach the disk read-only to this PC while they run. That finds unused space on Windows (NTFS) disks.",
-        "Already trimmed and Already zeroed do not attach the disk, and find less.",
-        "Used space is measured by attaching the disk read-only for a moment.");
+        "Quick, Full and Trim attach the disk read-only to this PC.",
+        "Attaching finds unused space on Windows (NTFS) disks.",
+        "Already trimmed and Already zeroed do not attach it.",
+        "Methods that do not attach the disk find less.",
+        "Measuring used space attaches the disk for a moment, read-only.");
 
     public const string StillAttached =
         "The disk is still attached to this PC, so the VM cannot start. Detach it in Disk Management or restart Windows.";

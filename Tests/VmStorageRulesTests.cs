@@ -40,6 +40,13 @@ public sealed class VmStorageRulesTests : IDisposable
     public void A_target_in_the_current_folder_is_refused(string target, bool refused) =>
         Assert.Equal(refused, Refusal(Vm(@"C:\Old\Machine", false), target)?.Contains("inside") ?? false);
 
+    [Theory]
+    [InlineData(null, "Paused", false)]
+    [InlineData(@"D:\New", "Paused", true)]
+    [InlineData(@"D:\New", "Running", false)]
+    public void Nothing_is_refused_until_a_folder_is_chosen(string? root, string state, bool refused) =>
+        Assert.Equal(refused, VmStorageRules.ChoiceRefusal(root, "Machine", state) is not null);
+
     [Fact]
     public void A_target_with_files_is_refused() => Assert.Contains("already holds", Refusal(Vm(null, false), hasFiles: true));
 

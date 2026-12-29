@@ -198,12 +198,12 @@ Right-click the tray icon → **Settings…**. Seven sections in a sidebar; ever
 
 ### Moving a VM to another PC
 
-**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory, disks, network and IP address. **Export…** copies a stopped or saved VM, its disks and its checkpoints into a new folder; a running VM is refused, never stopped. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
+**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. **Export…** asks for the platform, Hyper-V or Proxmox. **Hyper-V** copies a stopped or saved VM, its disks and its checkpoints into a new folder; a running VM is refused, never stopped. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
 
-**Export destination** is shared by both kinds of export and is kept until Settings closes:
+**Export destination** is shared by both platforms and is kept until Settings closes:
 
 - A fixed physical disk is accepted. A mapped network drive, a virtual disk, a removable drive and a RAM drive are refused.
-- A network path such as `\\server\share\folder` is accepted. Hyper-V writes there with the computer account and the app with the signed-in user, so both need share permission Change and NTFS permission Modify. A computer account needs a domain; on a workgroup PC, export to a local disk. **Export to Proxmox…** needs access for the signed-in user only.
+- A network path such as `\\server\share\folder` is accepted. Hyper-V writes there with the computer account and the app with the signed-in user, so both need share permission Change and NTFS permission Modify. A computer account needs a domain; on a workgroup PC, export to a local disk. An export to Proxmox needs access for the signed-in user only.
 
 On the new PC:
 
@@ -212,11 +212,11 @@ On the new PC:
 3. Choose where the VM is kept. A VM that is already on the PC can be imported as a copy, with a new ID and new MAC addresses.
 4. Connect the network adapter to a virtual switch if the import says its old one is missing, then start the VM.
 
-**Export to Proxmox…** copies the disks of a VM that is shut down and has no checkpoints, together with a script that recreates the VM on a Proxmox VE server and an instruction file to follow. A virtual TPM cannot be moved there: if Windows in the VM uses BitLocker, save the recovery key outside the VM and suspend BitLocker before exporting, or the data cannot be opened without that key.
+**Export…** with **Proxmox** copies the disks of a VM that is shut down and has no checkpoints, together with a script that recreates the VM on a Proxmox VE server and an instruction file to follow. A virtual TPM cannot be moved there: if Windows in the VM uses BitLocker, save the recovery key outside the VM and suspend BitLocker before exporting, or the data cannot be opened without that key.
 
 ### Moving a VM's files and compacting its disks
 
-**Files…** lists a VM's configuration, disks and checkpoints with their sizes, and marks what lies outside the VM's own folder. **Move** gathers them in one folder named after the VM, in Hyper-V's default location or on another fixed disk, laid out as an export is:
+**Files…** lists a VM's configuration, disks and checkpoints with their sizes, and marks what lies outside the VM's own folder. The window can be resized to show long paths. **Move** gathers them in one folder named after the VM, in Hyper-V's default location or on another fixed disk, laid out as an export is:
 
 - The VM must be shut down or saved. A running VM is shut down only after a question.
 - Refused: two disks with the same file name, a physical disk, too little free space, a folder that already holds files, and a folder inside the VM's current one.

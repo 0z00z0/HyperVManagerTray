@@ -56,6 +56,6 @@ public static class ExportDestination
         "Both need share permission Change and NTFS permission Modify on the destination folder.",
         "A computer account needs a domain. On a workgroup PC, export to a local disk.",
         "Mapped network drives cannot be used.",
-        "Export to Proxmox needs access for the signed-in user only.",
+        "An export to Proxmox needs access for the signed-in user only.",
     ];
 }
