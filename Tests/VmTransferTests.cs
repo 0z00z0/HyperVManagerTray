@@ -29,8 +29,9 @@ public sealed class VmTransferTests : IDisposable
     [InlineData("Running")]
     [InlineData("Paused")]
     [InlineData("Starting")]
+    [InlineData("Saved")]
     [InlineData("Unknown")]
-    public void A_vm_that_is_not_stopped_is_not_exported(string state)
+    public void A_vm_that_is_not_off_is_not_exported(string state)
     {
         var host = new FakeHost(state);
 
@@ -41,17 +42,29 @@ public sealed class VmTransferTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(_folder));
     }
 
-    [Theory]
-    [InlineData("Off")]
-    [InlineData("Saved")]
-    public void A_stopped_vm_is_exported(string state)
+    [Fact]
+    public void A_vm_that_is_off_is_exported()
     {
-        var host = new FakeHost(state);
+        var host = new FakeHost("Off");
 
         var export = Exporter(host).Export("id", _folder, null, Ignore, default);
 
         Assert.True(host.Exported);
         Assert.Equal("Machine", VmExportManifest.ReadFrom(export.Folder).VmName);
+    }
+
+    [Theory]
+    [InlineData("Off", null)]
+    [InlineData("Saved", "Start it, then shut it down fully")]
+    [InlineData("Running", "Shut it down first")]
+    [InlineData("Paused", "Shut it down first")]
+    [InlineData("Unknown", "could not be read")]
+    public void Only_a_vm_that_is_off_passes_the_export_rule(string state, string? refusalPart)
+    {
+        var refusal = VmTransferRules.ExportRefusal("Machine", state);
+
+        if (refusalPart is null) Assert.Null(refusal);
+        else Assert.Contains(refusalPart, refusal);
     }
 
     [Theory]

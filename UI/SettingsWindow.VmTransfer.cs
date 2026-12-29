@@ -204,6 +204,8 @@ internal sealed partial class SettingsWindow
         VmExportChoice? choice;
         try
         {
+            // A VM that is not off is refused here, as a message, before any window opens.
+            await Task.Run(() => _transfers.Exporter.Check(vm.Id));
             choice = await VmExportDialog.ShowAsync(this, DialogTheme, vm.Name, _exportDestination, typed => _exportDestination = typed,
                 platform => Task.Run(() => VmRefusal(vm.Id, platform)), path => Task.Run(() => DestinationRefusal(path)), PickDestinationAsync);
         }

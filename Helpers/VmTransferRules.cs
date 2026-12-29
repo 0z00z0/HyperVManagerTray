@@ -7,12 +7,13 @@ public sealed class VmTransferException(string message, Exception? inner = null)
 public static class VmTransferRules
 {
     /// <summary>Why a VM in <paramref name="state"/>, as <see cref="WmiVmMapper.MapState"/> names it, cannot
-    /// be exported; null when it can. Hyper-V itself accepts a running VM, so nothing else stops one.</summary>
+    /// be exported; null when it can. Only a VM that is off can be exported: a saved VM keeps its memory on disk.</summary>
     public static string? ExportRefusal(string vmName, string state) => state switch
     {
-        "Off" or "Saved" => null,
+        "Off" => null,
         "Unknown" => $"The state of {vmName} could not be read, so it was not exported.",
-        _ => $"{vmName} is not stopped (its state is {state}). Shut it down or save it first.",
+        "Saved" => $"{vmName} is saved and cannot be exported. Start it, then shut it down fully.",
+        _ => $"{vmName} is not shut down (its state is {state}) and cannot be exported. Shut it down first.",
     };
 
     /// <summary><paramref name="vmName"/> as a folder name: characters Windows does not allow become a dash.</summary>
@@ -41,15 +42,14 @@ public static class VmTransferRules
         "Export copies a VM for Hyper-V on another PC or for a Proxmox server.",
         "Files shows where a VM is kept and moves it on this PC.",
         "Compact shrinks the disk files of a VM.",
-        "Shut a VM down or save it before an export to Hyper-V.",
-        "Shut a VM down before an export to Proxmox.",
+        "Shut a VM down before an export. A saved VM is not exported.",
         "The app never stops a VM without asking.");
 
     public static readonly string PlatformHelpText = Bullets(
         "Hyper-V: a complete copy of the VM, for Import on another PC.",
         "Proxmox: the disks and a script that creates the VM there.",
         "Instructions to follow are saved with a Proxmox export.",
-        "Hyper-V needs the VM shut down or saved.",
+        "Hyper-V needs the VM shut down.",
         "Proxmox needs the VM shut down, with no checkpoints.");
 
     public static readonly string DestinationText = Bullets(
