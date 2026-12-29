@@ -1,12 +1,6 @@
-using System.Runtime.InteropServices;
-using Microsoft.UI.Text;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
-using Windows.Graphics;
-using Windows.System;
 using HyperVManagerTray.Helpers;
 
 namespace HyperVManagerTray.UI;
@@ -14,13 +8,12 @@ namespace HyperVManagerTray.UI;
 /// <param name="Root">The folder that gets a folder named after the VM.</param>
 internal sealed record VmMoveChoice(string Root, bool MakeDefault);
 
-/// <summary>Lists a VM's files and asks where to move them. A window, since a ContentDialog cannot be resized.</summary>
+/// <summary>Lists a VM's files and asks where to move them.</summary>
 internal sealed partial class VmFilesDialog : Window
 {
     // DIP. The window opens as wide as its longest path needs, between the last two.
     private const int MinWidth = 640, OpenAtLeast = 860, OpenAtMost = 1400;
     private const int MaxDisks = 3;
-    private const int OwnerIndex = -8;   // GWLP_HWNDPARENT
 
     private readonly TaskCompletionSource<VmMoveChoice?> _result = new();
 
@@ -71,32 +64,15 @@ internal sealed partial class VmFilesDialog : Window
 
         var (list, fitColumns) = FileList(vm);
         var content = new StackPanel { Spacing = 8 };
-        content.Children.Add(new ContentControl
-        {
-            Content = InfoButton.Title($"Files of {vm.Name}", VmStorageRules.HelpText), FontSize = 20, FontWeight = FontWeights.SemiBold,
-        });
         content.Children.Add(list);
         content.Children.Add(target);
         content.Children.Add(makeDefault);
         content.Children.Add(defaultNote);
         content.Children.Add(message);
 
-        var move    = new Button { Content = "Move", MinWidth = 120, IsEnabled = false };
-        var close   = new Button { Content = "Close", MinWidth = 120 };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(move);
-        buttons.Children.Add(close);
-
-        var root = new Grid { Padding = new Thickness(24, 16, 24, 20), RowSpacing = 8, RequestedTheme = theme };
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(buttons, 1);
-        root.Children.Add(content);
-        root.Children.Add(buttons);
-
-        Title          = $"{AppInfo.Name} — Files";
-        SystemBackdrop = new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
-        Content        = root;
+        var move  = new Button { Content = "Move", MinWidth = 120, IsEnabled = false };
+        var close = new Button { Content = "Close", MinWidth = 120 };
+        var root  = DialogFrame.Layout(theme, $"Files of {vm.Name}", VmStorageRules.HelpText, content, move, close);
 
         string? chosen = null;
         int     check  = 0;
@@ -127,7 +103,7 @@ internal sealed partial class VmFilesDialog : Window
         async Task BrowseAsync()
         {
             string? folder;
-            try { folder = await browse(Handle(this)); }
+            try { folder = await browse(DialogFrame.Handle(this)); }
             catch (Exception ex) { Show($"The folder dialog did not open: {ex.Message}"); return; }
             if (folder is null) return;
             chosen       = folder;
@@ -143,72 +119,13 @@ internal sealed partial class VmFilesDialog : Window
             if (Root() is { } to) _result.TrySetResult(new VmMoveChoice(to, makeDefault.IsChecked == true));
             Close();
         };
-        close.Click  += (_, _) => Close();
-        root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; Close(); } };
 
-        // The app's typeface reaches the text only once it is laid out in the window.
-        root.UpdateLayout();
-        fitColumns();
-        var presenter = Place(owner, root);
-
-        var ownerClosing = false;
-        void CloseWithOwner(object sender, WindowEventArgs e) { ownerClosing = true; Close(); }
-        owner.Closed += CloseWithOwner;
-        Closed += (_, _) =>
+        DialogFrame.Show(this, owner, root, "Files", close, MinWidth, OpenAtLeast, OpenAtMost, prepare: fitColumns, closed: () =>
         {
             check++;
-            owner.Closed -= CloseWithOwner;
-            // Without this Windows may bring another app forward instead of the owner.
-            presenter.IsModal = false;
-            if (!ownerClosing) owner.Activate();
             _result.TrySetResult(null);
-        };
-
-        Activate();
-        presenter.IsModal = true;   // holds the owner back only when set on a window that is shown
-        close.Focus(FocusState.Programmatic);
+        });
     }
-
-    /// <summary>Sizes the window to its content and centres it on its owner.</summary>
-    private OverlappedPresenter Place(Window owner, Grid root)
-    {
-        root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var width  = Math.Clamp(Math.Ceiling(root.DesiredSize.Width), OpenAtLeast, OpenAtMost);
-        var height = Math.Ceiling(root.DesiredSize.Height);
-
-        SetWindowLongPtr(Handle(this), OwnerIndex, Handle(owner));
-        var presenter = OverlappedPresenter.CreateForDialog();
-        AppWindow.SetPresenter(presenter);
-        presenter.IsResizable = true;
-
-        // First onto the owner's monitor, whose scale then applies.
-        var (at, size) = (owner.AppWindow.Position, owner.AppWindow.Size);
-        AppWindow.Move(at);
-        var scale = NativeMethods.ClampRectToNearestMonitor(at.X, at.Y, size.Width, size.Height).Scale;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale)));
-        var outer = AppWindow.Size;
-        // The minimum is in pixels, so it follows the scale of the monitor.
-        var minHeight = outer.Height / scale;
-        void Limit(double by)
-        {
-            presenter.PreferredMinimumWidth  = (int)Math.Ceiling(MinWidth * by);
-            presenter.PreferredMinimumHeight = (int)Math.Ceiling(minHeight * by);
-        }
-        Limit(scale);
-        root.XamlRoot.Changed += (changed, _) => { if (changed.RasterizationScale != scale) Limit(scale = changed.RasterizationScale); };
-
-        var fit = NativeMethods.ClampRectToNearestMonitor(at.X + (size.Width - outer.Width) / 2,
-            at.Y + (size.Height - outer.Height) / 2, outer.Width, outer.Height);
-        AppWindow.MoveAndResize(new RectInt32(fit.X, fit.Y, fit.W, fit.H));
-        // Microsoft.UI.Windowing has a type of the same name.
-        Helpers.TitleBarTheme.Apply(AppWindow, root.ActualTheme);
-        return presenter;
-    }
-
-    private static nint Handle(Window window) => Microsoft.UI.Win32Interop.GetWindowFromWindowId(window.AppWindow.Id);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static extern nint SetWindowLongPtr(nint window, int index, nint value);
 
     /// <returns>The list, and what sets its column widths once it is in a window, where text can be measured.</returns>
     private static (Grid List, Action FitColumns) FileList(VmFiles vm)

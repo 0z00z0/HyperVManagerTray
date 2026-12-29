@@ -8,22 +8,37 @@ using HyperVManagerTray.Helpers;
 namespace HyperVManagerTray.UI;
 
 /// <summary>A VM's hardware in small type: an icon, a value and, where there is a whole to compare with, a
-/// meter of eight cells. The label is in the tooltip.</summary>
+/// meter of eight cells. The label is in the tooltip. The state has a badge of its own.</summary>
 internal static class VmSummaryStrip
 {
-    private const int Cells = 8, Gap = 14;
+    private const int Cells = 8, Gap = 14, LineGap = 6;
 
     public static StackPanel Create(IReadOnlyList<SummaryItem> items)
     {
-        var rows = new StackPanel { Spacing = 6 };
-        foreach (var row in VmSummaryUi.Rows(items))
+        var rows = new StackPanel { Spacing = LineGap };
+        foreach (var row in VmSummaryUi.Rows([.. items.Where(i => i.Icon != SummaryIcon.State)]))
             rows.Children.Add(VmSummaryUi.IsNetwork(row[0]) ? NetworkRow(row) : HardwareRow(row));
         return rows;
     }
 
+    public static Border State(string state)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        panel.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = AppColors.ForState(state), VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = state, FontSize = 11, FontWeight = SmallText.Weight, VerticalAlignment = VerticalAlignment.Center });
+        var badge = new Border
+        {
+            Child = panel, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 2, 9, 3),
+            Background = state == "Running" ? AppColors.BadgeActiveBrush : AppColors.BadgeInactiveBrush,
+        };
+        ToolTipService.SetToolTip(badge, "State");
+        AutomationProperties.SetName(badge, $"State: {state}");
+        return badge;
+    }
+
     private static ControlStrip HardwareRow(IReadOnlyList<SummaryItem> items)
     {
-        var strip = new ControlStrip { Spacing = Gap };
+        var strip = new ControlStrip { Spacing = Gap, LineSpacing = LineGap };
         foreach (var item in items) strip.Children.Add(Item(item));
         return strip;
     }
@@ -53,7 +68,6 @@ internal static class VmSummaryStrip
             Text = item.Value, FontSize = 11, FontWeight = SmallText.Weight, VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        if (item.Icon == SummaryIcon.State) value.Foreground = AppColors.ForState(item.Value);
         AddColumn(panel, value, gives: true);
         if (item.Note.Length > 0)
             AddColumn(panel, new TextBlock
@@ -65,26 +79,23 @@ internal static class VmSummaryStrip
         // A transparent background makes the gaps between the parts show the tooltip too.
         var border = new Border { Child = panel, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         ToolTipService.SetToolTip(border, item.Tooltip);
-        AutomationProperties.SetName(border, item.Icon == SummaryIcon.State ? $"State: {item.Value}"
-            : item.Icon == SummaryIcon.Address ? $"IP address: {item.Value}" : item.Tooltip);
+        AutomationProperties.SetName(border, item.Icon == SummaryIcon.Address ? $"IP address: {item.Value}" : item.Tooltip);
         return border;
     }
 
-    private static FrameworkElement Icon(SummaryItem item) => item.Icon == SummaryIcon.State
-        ? new Ellipse { Width = 7, Height = 7, Fill = AppColors.ForState(item.Value), VerticalAlignment = VerticalAlignment.Center }
-        : new FontIcon
+    private static FontIcon Icon(SummaryItem item) => new()
+    {
+        Glyph = item.Icon switch
         {
-            Glyph = item.Icon switch
-            {
-                SummaryIcon.Processor => "\uEEA1",
-                SummaryIcon.Memory    => "\uEEA0",
-                SummaryIcon.Disk      => "\uEDA2",
-                SummaryIcon.Network   => "\uE839",
-                _                     => "\uE774",
-            },
-            FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = item.Icon == SummaryIcon.Address ? AppColors.IndicatorGreenBrush : AppColors.IconBrush,
-        };
+            SummaryIcon.Processor => "\uEEA1",
+            SummaryIcon.Memory    => "\uEEA0",
+            SummaryIcon.Disk      => "\uEDA2",
+            SummaryIcon.Network   => "\uE839",
+            _                     => "\uE774",
+        },
+        FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
+        Foreground = item.Icon == SummaryIcon.Address ? AppColors.IndicatorGreenBrush : AppColors.IconBrush,
+    };
 
     private static StackPanel Meter(double fraction)
     {

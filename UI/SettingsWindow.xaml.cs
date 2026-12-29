@@ -635,7 +635,7 @@ internal sealed partial class SettingsWindow : Window
     /// the person edits them — the "needs attention" the migration reports once in the log. Null when
     /// there are none. The forget button drops them all, after asking.
     /// </summary>
-    private UIElement? BuildAttentionCard()
+    private UIElement? BuildAttention()
     {
         var outstanding = ConfigIdentityMigration.Outstanding(_config.Current);
         if (outstanding.Count == 0) return null;
@@ -668,7 +668,7 @@ internal sealed partial class SettingsWindow : Window
             });
         };
         content.Children.Add(forget);
-        return Card(content);
+        return content;
     }
 
     /// <summary>
@@ -799,20 +799,21 @@ internal sealed partial class SettingsWindow : Window
 
     private UIElement BuildVmSection()
     {
-        var panel = Section("Managed VMs");
-        panel.Children.Add(Description(
-            "The VMs this app looks after: which network adapter each one is reconnected through, and " +
-            "what to do with the VM when the bridged network is lost (the switch falls back to the " +
-            "default). The action is cancelled if the bridge returns within the delay."));
+        var panel = SettingsStyle.Section("Managed VMs", "\uE7F4", "The VMs this app reconnects when the network changes.",
+            VmTransferRules.Bullets(
+                "Network adapter: the adapter of the VM that is reconnected.",
+                "On bridge lost: what happens to the VM when the bridged network is gone.",
+                "The switch falls back to the default then.",
+                "The action is cancelled if the bridge returns within the delay."));
 
-        if (BuildAttentionCard() is { } attention) panel.Children.Add(attention);
+        if (BuildAttention() is { } attention) panel.Children.Add(SettingsStyle.Card(attention));
 
         var vms = _config.Current.VirtualMachines;
         if (vms.Count == 0)
         {
             // Issue #47's acceptance: this no longer sends the user to the tray as the ONLY route — the
             // add control is right below. The tray is mentioned as the alternative it now is (issue #38).
-            panel.Children.Add(Card(new TextBlock
+            panel.Children.Add(SettingsStyle.Card(new TextBlock
             {
                 Text         = "No VMs are managed yet. Add one below, or from the tray's Manage VMs menu.",
                 TextWrapping = TextWrapping.Wrap,
@@ -847,7 +848,9 @@ internal sealed partial class SettingsWindow : Window
             MinWidth            = 220,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var addBtn = new Button { Content = "Start managing", IsEnabled = false };
+        var addBtn = SettingsStyle.Action("\uE710", "Start managing");
+        addBtn.IsEnabled = false;
+        addBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
 
         _consumerSink.Add(snapshot =>
         {
@@ -892,11 +895,10 @@ internal sealed partial class SettingsWindow : Window
         stack.Children.Add(combo);
         stack.Children.Add(addBtn);
 
-        return SettingRow(
+        return SettingsStyle.Card(Row(
             "Start managing a VM",
-            "Offers the VMs on this host that aren't managed yet. The VM is not started or changed — "
-            + "only this app's list.",
-            stack);
+            "VMs on this PC that are not managed yet. The VM itself is not changed.",
+            stack));
     }
 
     /// <summary>
@@ -922,14 +924,6 @@ internal sealed partial class SettingsWindow : Window
         // Header: the VM's name, and the only way to stop managing it from here (issue #47). "Stop
         // managing" rather than "Remove": next to a VM name, "remove" reads as "delete the virtual
         // machine", and this deletes nothing — ManagedVmActions' single confirmation says so in full.
-        var title = new TextBlock
-        {
-            Text              = identified ? vmName : $"{vm.Name} (not identified on this host)",
-            FontSize          = 14,
-            FontWeight        = FontWeights.SemiBold,
-            TextWrapping      = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
         var stopBtn = new Button { Content = "Stop managing" };
         stopBtn.Click += (_, _) => _ = StopManagingAsync();
 
@@ -948,16 +942,10 @@ internal sealed partial class SettingsWindow : Window
             }
         }
 
-        var header = new Grid { ColumnSpacing = 8 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(title, 0);
-        Grid.SetColumn(stopBtn, 1);
-        header.Children.Add(title);
-        header.Children.Add(stopBtn);
-        content.Children.Add(header);
+        content.Children.Add(SettingsStyle.Title("\uE7F4", identified ? vmName : $"{vm.Name} (not identified on this host)", stopBtn));
 
-        if (!identified) return Card(content);
+        if (!identified) return SettingsStyle.Card(content);
+        content.Children.Add(SettingsStyle.Divider());
 
         // ── Network adapter (issue #41) ──
         // The VM's OWN adapters as Hyper-V reports them, by adapter ID. "Its only adapter" stores no ID
@@ -975,8 +963,7 @@ internal sealed partial class SettingsWindow : Window
             emptyChoice: "Its only adapter");
         content.Children.Add(Row(
             "Network adapter",
-            $"The adapter of {vmName} this app reconnects. \"Its only adapter\" suits a VM with one; a VM "
-            + "with several needs the right one picked.",
+            "Pick one when the VM has several.",
             nicCombo));
 
         // ── On bridge lost ──
@@ -1013,9 +1000,9 @@ internal sealed partial class SettingsWindow : Window
         var controls = new ControlStrip { VerticalAlignment = VerticalAlignment.Center };
         controls.Children.Add(actionCombo);
         controls.Children.Add(delayCombo);
-        content.Children.Add(Row("On bridge lost", "Action · delay when the bridge is lost", controls));
+        content.Children.Add(Row("On bridge lost", "Action and delay", controls));
 
-        return Card(content);
+        return SettingsStyle.Card(content);
     }
 
     /// <summary>
@@ -1043,7 +1030,7 @@ internal sealed partial class SettingsWindow : Window
             "virtual switch the listed VMs should use. Rules are evaluated by ascending priority; the " +
             "first match wins. When none match, the fallback switch is used."));
 
-        if (BuildAttentionCard() is { } attention) panel.Children.Add(attention);
+        if (BuildAttention() is { } attention) panel.Children.Add(Card(attention));
 
         // Snapshot config into the working list the editor mutates.
         _workingRules.Clear();

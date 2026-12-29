@@ -14,7 +14,11 @@ public sealed class ExportDestinationTests
     [Theory]
     [InlineData(NvmeBus)]
     [InlineData(UsbBus)]
-    public void A_fixed_physical_disk_is_accepted(int bus) => Assert.Null(Refusal(@"C:\Exports", bus: bus));
+    public void A_fixed_physical_disk_is_accepted(int bus)
+    {
+        Assert.Null(Refusal(@"C:\Exports", bus: bus));
+        Assert.True(ExportDestination.IsFullPath(@"C:\Exports"));
+    }
 
     [Theory]
     [InlineData(DriveType.Network, "mapped network drive")]
@@ -53,6 +57,7 @@ public sealed class ExportDestinationTests
     public void A_share_is_accepted_and_lists_what_it_needs(string typed)
     {
         Assert.Null(Refusal(typed, drive: DriveType.Unknown, bus: null));
+        Assert.True(ExportDestination.IsFullPath(ExportDestination.Normalise(typed)));
 
         var needs = ExportDestination.Prerequisites(ExportDestination.Normalise(typed), "EXAMPLE-PC");
         Assert.Contains(needs, line => line.Contains("EXAMPLE-PC$"));
@@ -71,6 +76,7 @@ public sealed class ExportDestinationTests
     public void Anything_else_is_refused(string typed)
     {
         Assert.NotNull(Refusal(typed));
+        Assert.False(ExportDestination.IsFullPath(ExportDestination.Normalise(typed)));
         Assert.Empty(ExportDestination.Prerequisites(ExportDestination.Normalise(typed), "EXAMPLE-PC"));
     }
 

@@ -198,9 +198,9 @@ Right-click the tray icon → **Settings…**. Seven sections in a sidebar; ever
 
 ### Moving a VM to another PC
 
-**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. **Export…** asks for the platform, Hyper-V or Proxmox. **Hyper-V** copies a stopped or saved VM, its disks and its checkpoints into a new folder; a running VM is refused, never stopped. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
+**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. **Export…** opens a window that asks for the platform, Hyper-V or Proxmox, and for the destination. **Hyper-V** copies a stopped or saved VM, its disks and its checkpoints into a new folder; a running VM is refused, never stopped. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
 
-**Export destination** is shared by both platforms and is kept until Settings closes:
+The **destination** is typed or chosen with **Browse…**, and is offered again until Settings closes. The window lists what a network path needs, and says why a VM or a destination is refused:
 
 - A fixed physical disk is accepted. A mapped network drive, a virtual disk, a removable drive and a RAM drive are refused.
 - A network path such as `\\server\share\folder` is accepted. Hyper-V writes there with the computer account and the app with the signed-in user, so both need share permission Change and NTFS permission Modify. A computer account needs a domain; on a workgroup PC, export to a local disk. An export to Proxmox needs access for the signed-in user only.

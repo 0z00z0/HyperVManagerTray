@@ -18,6 +18,10 @@ public static class ExportDestination
         path.StartsWith(@"\\", StringComparison.Ordinal)
         && path[2..].Split('\\') is [{ Length: > 0 } server, { Length: > 0 }, ..] && server is not ("?" or ".");
 
+    /// <summary>Whether <paramref name="path"/> is written out far enough to be checked: a drive and its root, or a share.</summary>
+    public static bool IsFullPath(string path) =>
+        IsShare(path) || path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
+
     /// <summary>Why nothing can be exported to <paramref name="path"/>, or null when it can.</summary>
     /// <param name="driveType">The type of a drive root such as <c>C:\</c>.</param>
     /// <param name="volume">The volume that holds a path, which may be mounted in a folder, and its disk's bus
@@ -27,7 +31,7 @@ public static class ExportDestination
     {
         if (path.Length == 0) return "Enter an export destination first.";
         if (IsShare(path)) return null;
-        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\')
+        if (!IsFullPath(path))
             return @"The export destination must be a full path, such as C:\Exports or \\server\share\Exports.";
 
         var drive = path[..2];

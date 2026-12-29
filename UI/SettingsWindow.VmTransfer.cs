@@ -1,6 +1,6 @@
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Animation;
 using HyperVManagerTray.Helpers;
 using HyperVManagerTray.Models;
 using HyperVManagerTray.Services;
@@ -11,13 +11,13 @@ namespace HyperVManagerTray.UI;
 internal sealed partial class SettingsWindow
 {
     private readonly VmTransferActions _transfers;
-    private bool _filesOpen;
+    private bool _choosing;   // the export or the Files window is open or on its way
 
     // Redraws the progress and the buttons. Replaced with the section, so it never touches old controls.
     private Action? _refreshTransfer;
 
-    // The hardware line of each VM shown, by VM ID, and what was last read for it. UI thread only.
-    private readonly Dictionary<string, Border> _summaryPlaces = new(StringComparer.OrdinalIgnoreCase);
+    // Where the state and the hardware of each VM shown go, by VM ID, and what was last read. UI thread only.
+    private readonly Dictionary<string, (Border State, Border Hardware)> _summaryPlaces = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<string, VmSummary> _summaries = new Dictionary<string, VmSummary>();
     private bool     _summariesLoading;
     private DateTime _summariesRead;
@@ -35,12 +35,8 @@ internal sealed partial class SettingsWindow
 
     private UIElement BuildVmTransferSection()
     {
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Advanced", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 0),
-        });
-        panel.Children.Add(Description(VmTransferRules.AdvancedText));
+        var panel = SettingsStyle.Section("Advanced", "\uE90F", VmTransferRules.AdvancedText, VmTransferRules.AdvancedHelpText);
+        panel.Margin = new Thickness(0, 18, 0, 0);
 
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var normal = status.Foreground;
@@ -51,17 +47,20 @@ internal sealed partial class SettingsWindow
         progress.Children.Add(status);
         progress.Children.Add(bar);
         progress.Children.Add(cancel);
-        var progressCard = Card(progress);
+        var progressCard = SettingsStyle.Card(progress);
         panel.Children.Add(progressCard);
 
         var buttons = new List<Button>();
-        var import  = new Button { Content = "Import…" };
+        var import  = SettingsStyle.Action("\uE8B5", "Import…");
         import.Click += (_, _) => _ = GuardedAsync("import the VM", ImportVmAsync);
         buttons.Add(import);
-        panel.Children.Add(SettingRow("Import a VM", VmTransferRules.ImportText, import));
-        panel.Children.Add(BuildDestinationCard());
+        panel.Children.Add(SettingsStyle.Card(Row("Import a VM", VmTransferRules.ImportText, import)));
+        panel.Children.Add(SettingsStyle.Group("VMs on this PC"));
 
-        var list = new StackPanel { Spacing = 8 };
+        var list = new StackPanel
+        {
+            Spacing = 10, ChildrenTransitions = [new RepositionThemeTransition { IsStaggeringEnabled = false }],
+        };
         panel.Children.Add(list);
 
         _consumerSink.Add(snapshot =>
@@ -72,23 +71,19 @@ internal sealed partial class SettingsWindow
             var labels = HostIdentity.Labels(snapshot.HyperV.Vms.Select(v => (v.Id, v.Name)));
             foreach (var vm in snapshot.HyperV.Vms)
             {
-                var strip  = new ControlStrip { VerticalAlignment = VerticalAlignment.Center };
-                var export = new Button { Content = "Export…" };
+                var export = SettingsStyle.Action("\uEDE1", "Export…");
                 export.Click += (_, _) => _ = GuardedAsync($"export {vm.Name}", () => ExportVmAsync(vm));
-                strip.Children.Add(export);
-                buttons.Add(export);
-                var files = new Button { Content = "Files…" };
+                var files = SettingsStyle.Action("\uE8B7", "Files…");
                 files.Click += (_, _) => _ = GuardedAsync($"read the files of {vm.Name}", () => MoveFilesAsync(vm));
-                strip.Children.Add(files);
-                buttons.Add(files);
-                var compact = new Button { Content = "Compact…" };
+                var compact = SettingsStyle.Action("\uE73F", "Compact…");
                 compact.Click += (_, _) => _ = GuardedAsync($"read the disks of {vm.Name}", () => CompactDiskAsync(vm));
-                strip.Children.Add(compact);
-                buttons.Add(compact);
-                var card = new StackPanel { Spacing = 8 };
-                card.Children.Add(Row(labels.GetValueOrDefault(vm.Id) ?? vm.Name, null, strip));
-                card.Children.Add(_summaryPlaces[vm.Id] = new Border { Visibility = Visibility.Collapsed });
-                list.Children.Add(Card(card));
+                Button[] actions = [export, files, compact];
+                buttons.AddRange(actions);
+
+                var state    = new Border { VerticalAlignment = VerticalAlignment.Center };
+                var hardware = new Border { Visibility = Visibility.Collapsed };
+                _summaryPlaces[vm.Id] = (state, hardware);
+                list.Children.Add(VmEntry(labels.GetValueOrDefault(vm.Id) ?? vm.Name, state, hardware, actions));
             }
             if (snapshot.HyperV.Vms.Count == 0)
                 _ = GuardedAsync("read whether Hyper-V is enabled", () => ExplainEmptyListAsync(list, snapshot.HyperV));
@@ -113,14 +108,32 @@ internal sealed partial class SettingsWindow
         return panel;
     }
 
+    /// <summary>One VM: its name and state, its hardware, and what can be done with it along the bottom.</summary>
+    private static Border VmEntry(string name, Border state, Border hardware, Button[] actions)
+    {
+        var card = new StackPanel { Spacing = 10 };
+        var row = new CardButtonRow { Spacing = 8 };
+        foreach (var action in actions)
+        {
+            action.HorizontalAlignment = HorizontalAlignment.Stretch;
+            row.Children.Add(action);
+        }
+        card.Children.Add(SettingsStyle.Title("\uE7F4", name, state));
+        card.Children.Add(hardware);
+        card.Children.Add(SettingsStyle.Divider());
+        card.Children.Add(row);
+        return SettingsStyle.Card(card);
+    }
+
     private void ShowSummaries()
     {
         var hostMemory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        foreach (var (id, place) in _summaryPlaces)
+        foreach (var (id, (state, hardware)) in _summaryPlaces)
         {
             var known = _summaries.TryGetValue(id, out var vm);
-            place.Child      = known ? VmSummaryStrip.Create(VmSummaryUi.Items(vm!, Environment.ProcessorCount, hostMemory)) : null;
-            place.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
+            state.Child         = known ? VmSummaryStrip.State(vm!.State) : null;
+            hardware.Child      = known ? VmSummaryStrip.Create(VmSummaryUi.Items(vm!, Environment.ProcessorCount, hostMemory)) : null;
+            hardware.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -149,55 +162,13 @@ internal sealed partial class SettingsWindow
             _ = LoadSummariesAsync();
     }
 
-    private Border BuildDestinationCard()
-    {
-        var box = new TextBox
-        {
-            Header = "Export destination", Text = _exportDestination,
-            PlaceholderText = @"C:\Exports or \\server\share\Exports",
-        };
-        var browse = new Button { Content = "Browse…", VerticalAlignment = VerticalAlignment.Bottom };
-        var row = new Grid { ColumnSpacing = 8 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(browse, 1);
-        row.Children.Add(box);
-        row.Children.Add(browse);
-
-        var needs = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        void ShowNeeds()
-        {
-            var lines = ExportDestination.Prerequisites(ExportDestination.Normalise(_exportDestination), Environment.MachineName);
-            needs.Text       = "Needed for a network path:\n" + VmTransferRules.Bullets(lines);
-            needs.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-        box.TextChanged += (_, _) => { _exportDestination = box.Text; ShowNeeds(); };
-        browse.Click += (_, _) => _ = GuardedAsync("choose a folder", async () =>
-        {
-            // A share is not opened here: one that does not answer would hold the dialog back.
-            var typed = ExportDestination.Normalise(_exportDestination);
-            var start = !ExportDestination.IsShare(typed) && await Task.Run(() => DestinationRefusal(typed)) is null
-                ? typed : FolderDialog.ThisPc;
-            if (await PickFolderAsync("Choose the export destination", "Export here", start, DestinationRefusal) is { } chosen
-                && !_closed)
-                box.Text = chosen;
-        });
-        ShowNeeds();
-
-        var content = new StackPanel { Spacing = 8 };
-        content.Children.Add(row);
-        content.Children.Add(Description(VmTransferRules.DestinationText));
-        content.Children.Add(needs);
-        return Card(content);
-    }
-
     private static string? DestinationRefusal(string path) => DestinationVolume.Refusal(path, UiActivityLog.Logger);
 
     /// <summary>The export destination, checked now rather than after the questions have been answered.</summary>
     /// <exception cref="VmTransferException">Nothing can be exported there.</exception>
-    private async Task<string> CheckedDestinationAsync()
+    private static async Task<string> CheckedDestinationAsync(string typed)
     {
-        var path = ExportDestination.Normalise(_exportDestination);
+        var path = ExportDestination.Normalise(typed);
         return await Task.Run(() => DestinationRefusal(path)) is { } refusal ? throw new VmTransferException(refusal) : path;
     }
 
@@ -207,7 +178,7 @@ internal sealed partial class SettingsWindow
         // A newer read may have filled the list meanwhile.
         if (_closed || list.Children.Count > 0) return;
         if (VmTransferRules.EmptyListReason(enabled, hyperV.Readable, hyperV.Vms.Count) is { } reason)
-            list.Children.Add(Card(new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 }));
+            list.Children.Add(SettingsStyle.Card(new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 }));
     }
 
     /// <summary>Runs a click's work with the reporting every other button here has.</summary>
@@ -228,15 +199,44 @@ internal sealed partial class SettingsWindow
 
     private async Task ExportVmAsync(HostVm vm)
     {
-        if (await ExportPlatformDialog.ShowAsync(Content.XamlRoot, DialogTheme, vm.Name) is not { } platform || _closed) return;
-        await (platform == ExportPlatform.Proxmox ? ExportToProxmoxAsync(vm) : ExportToHyperVAsync(vm));
+        if (_choosing) return;
+        _choosing = true;
+        VmExportChoice? choice;
+        try
+        {
+            choice = await VmExportDialog.ShowAsync(this, DialogTheme, vm.Name, _exportDestination, typed => _exportDestination = typed,
+                platform => Task.Run(() => VmRefusal(vm.Id, platform)), path => Task.Run(() => DestinationRefusal(path)), PickDestinationAsync);
+        }
+        finally { _choosing = false; }
+        if (choice is null || _closed) return;
+        await (choice.Platform == ExportPlatform.Proxmox
+            ? ExportToProxmoxAsync(vm, choice.Destination) : ExportToHyperVAsync(vm, choice.Destination));
     }
 
-    private async Task ExportToHyperVAsync(HostVm vm)
+    /// <summary>Why the VM cannot be exported for the platform as it is now, or null. BLOCKING.</summary>
+    private string? VmRefusal(string vmId, ExportPlatform platform)
+    {
+        try
+        {
+            if (platform == ExportPlatform.Proxmox) _transfers.Proxmox.Check(vmId); else _transfers.Exporter.Check(vmId);
+            return null;
+        }
+        catch (VmTransferException ex) { return ex.Message; }
+    }
+
+    private async Task<string?> PickDestinationAsync(nint owner, string typed)
+    {
+        // A share is not opened here: one that does not answer would hold the dialog back.
+        var start = !ExportDestination.IsShare(typed) && await Task.Run(() => DestinationRefusal(typed)) is null
+            ? typed : FolderDialog.ThisPc;
+        return await PickFolderAsync("Choose the export destination", "Export here", start, DestinationRefusal, owner);
+    }
+
+    private async Task ExportToHyperVAsync(HostVm vm, string destination)
     {
         // Refused before anything is asked, and again by the exporter when the work starts.
         var facts  = await Task.Run(() => _transfers.Exporter.Check(vm.Id));
-        var parent = await CheckedDestinationAsync();
+        var parent = await CheckedDestinationAsync(destination);
 
         string? password = null;
         if (facts.HasVirtualTpm && !_certificatePasswords.TryGetValue(vm.Id, out password))
@@ -251,10 +251,10 @@ internal sealed partial class SettingsWindow
             cancelled: $"The export of {facts.Name} was cancelled. The unfinished files are removed.");
     }
 
-    private async Task ExportToProxmoxAsync(HostVm vm)
+    private async Task ExportToProxmoxAsync(HostVm vm, string destination)
     {
         var hardware = await Task.Run(() => _transfers.Proxmox.Check(vm.Id));
-        var parent   = await CheckedDestinationAsync();
+        var parent   = await CheckedDestinationAsync(destination);
         if (await AskProxmoxAsync(hardware) is not { } options) return;
 
         await _transfers.RunAsync($"Exporting {hardware.Name} for Proxmox.",
@@ -266,10 +266,10 @@ internal sealed partial class SettingsWindow
     private async Task MoveFilesAsync(HostVm vm)
     {
         // A second click while the files are read would open a second window.
-        if (_filesOpen) return;
-        _filesOpen = true;
+        if (_choosing) return;
+        _choosing = true;
         try { await AskAndMoveFilesAsync(vm); }
-        finally { _filesOpen = false; }
+        finally { _choosing = false; }
     }
 
     private async Task AskAndMoveFilesAsync(HostVm vm)

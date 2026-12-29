@@ -41,6 +41,9 @@ internal sealed class ControlStrip : Panel
     /// StackPanels these replace used.</summary>
     public double Spacing { get; set; } = 8;
 
+    /// <summary>Gap between wrapped lines where it differs from <see cref="Spacing"/>.</summary>
+    public double? LineSpacing { get; set; }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         // Every child is measured unconstrained: each one's natural size is what decides where the line
@@ -56,7 +59,7 @@ internal sealed class ControlStrip : Panel
         {
             var line = lines[i];
             width  = Math.Max(width, LineWidth(line));
-            height += LineHeight(line) + (i > 0 ? Spacing : 0);
+            height += LineHeight(line) + (i > 0 ? LineSpacing ?? Spacing : 0);
         }
         return new Size(width, height);
     }
@@ -83,7 +86,7 @@ internal sealed class ControlStrip : Panel
                 child.Arrange(new Rect(x, y + Math.Max(0, (lineHeight - h) / 2), w, h));
                 x += child.DesiredSize.Width + Spacing;
             }
-            y += lineHeight + Spacing;
+            y += lineHeight + (LineSpacing ?? Spacing);
         }
         return finalSize;
     }

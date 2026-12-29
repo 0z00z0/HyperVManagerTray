@@ -35,11 +35,15 @@ public static class VmTransferRules
     /// <summary>Short statements as a list, one line each.</summary>
     public static string Bullets(params IEnumerable<string> lines) => string.Join('\n', lines.Select(line => "• " + line));
 
-    public static readonly string AdvancedText = Bullets(
-        "Lists every VM on this PC, managed or not.",
+    public const string AdvancedText = "Every VM on this PC, managed or not.";
+
+    public static readonly string AdvancedHelpText = Bullets(
         "Export copies a VM for Hyper-V on another PC or for a Proxmox server.",
-        "Files shows where a VM is kept and moves it on this PC. Compact shrinks its disk files.",
-        "A VM must be shut down or saved before an export to Hyper-V, and shut down before an export to Proxmox. The app never stops a VM without asking.");
+        "Files shows where a VM is kept and moves it on this PC.",
+        "Compact shrinks the disk files of a VM.",
+        "Shut a VM down or save it before an export to Hyper-V.",
+        "Shut a VM down before an export to Proxmox.",
+        "The app never stops a VM without asking.");
 
     public static readonly string PlatformHelpText = Bullets(
         "Hyper-V: a complete copy of the VM, for Import on another PC.",
@@ -49,7 +53,7 @@ public static class VmTransferRules
         "Proxmox needs the VM shut down, with no checkpoints.");
 
     public static readonly string DestinationText = Bullets(
-        "Used for Hyper-V and Proxmox. Each VM gets its own folder there.",
+        "The VM gets its own folder there.",
         @"A fixed physical disk, or a network path such as \\server\share.",
         "Kept until Settings closes.");
 

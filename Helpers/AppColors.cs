@@ -35,6 +35,10 @@ internal static class AppColors
     // ── Icons beside a value ────────────────────────────────────────────────────
     internal static readonly SolidColorBrush IconBrush = new(Blue);
 
+    // ── Tints of the app's blue, thin enough for both themes ────────────────────
+    internal static readonly SolidColorBrush HeadingTintBrush = new(Color.FromArgb(0x26, Blue.R, Blue.G, Blue.B));
+    internal static readonly SolidColorBrush HoverStrokeBrush = new(Color.FromArgb(0x80, Blue.R, Blue.G, Blue.B));
+
     /// <summary>The colour of a meter that is <paramref name="fraction"/> full.</summary>
     internal static SolidColorBrush ForLoad(double fraction) =>
         fraction <= 0.5 ? GaugeLowBrush : fraction <= 0.85 ? GaugeMedBrush : GaugeHighBrush;
