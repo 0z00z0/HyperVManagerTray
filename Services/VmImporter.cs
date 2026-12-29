@@ -28,10 +28,10 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
         {
             var result = certificates.Import(request.Folder, password ?? "");
             foreach (var subject in result.SameNameOnHost)
-                notes.Add($"A different certificate named \"{subject}\" was already on this PC.");
+                notes.Add($"This PC already had a different certificate named \"{subject}\". Both are kept.");
         }
         else if (manifest.HasVirtualTpm)
-            throw new VmTransferException($"The virtual TPM certificates of {manifest.VmName} are missing from the folder.");
+            throw new VmTransferException($"{manifest.VmName} has a virtual TPM, but the certificate files that open it are missing from the folder. Nothing was imported.");
 
         var name = request.CopyName ?? manifest.VmName;
         log.LogInformation("Import: '{Vm}' started ({Kind})", name, request.CopyName is null ? "same ID" : "copy");
@@ -74,7 +74,7 @@ public static class ExportedFiles
     {
         foreach (var candidate in Directory.GetDirectories(folder).Prepend(folder))
             if (Directory.Exists(Path.Combine(candidate, Definitions))) return candidate;
-        throw new VmTransferException($"The folder holds no \"{Definitions}\" folder.");
+        throw new VmTransferException($"The folder holds no \"{Definitions}\" folder, so there is no VM to import.");
     }
 
     /// <summary>The VM's definition file, directly in "Virtual Machines".</summary>
@@ -83,6 +83,6 @@ public static class ExportedFiles
     {
         var files = Directory.GetFiles(Path.Combine(root, Definitions), "*.vmcx");
         return files.Length == 1 ? files[0]
-            : throw new VmTransferException("The folder does not hold exactly one VM definition.");
+            : throw new VmTransferException("The folder does not hold exactly one VM definition, so it cannot be told which VM to import.");
     }
 }

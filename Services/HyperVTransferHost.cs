@@ -61,7 +61,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         foreach (var drive in Related(settings, "Msvm_ResourceAllocationSettingData", Component))
             using (drive)
                 if ((drive["ResourceSubType"] as string ?? "").Contains("Physical Disk Drive", StringComparison.OrdinalIgnoreCase))
-                    throw new VmTransferException($"{vmName} uses a physical disk. Only virtual hard disks can be exported.");
+                    throw new VmTransferException($"{vmName} uses a physical disk directly. Only virtual hard disks can be exported.");
 
         var disks = new List<(string Path, bool Scsi, string Controller, int Slot)>();
         foreach (var storage in Related(settings, "Msvm_StorageAllocationSettingData", Component))
@@ -90,7 +90,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         var type = System.Xml.Linq.XDocument.Parse((string)result["SettingData"]).Descendants("PROPERTY")
             .FirstOrDefault(p => (string?)p.Attribute("NAME") == "Type")?.Value.Trim();
         if (type == differencing)
-            throw new VmTransferException($"The disk {Path.GetFileName(file)} depends on another disk file. Merge it in Hyper-V Manager first.");
+            throw new VmTransferException($"The disk {Path.GetFileName(file)} depends on another disk file, so it is not complete on its own. Merge it in Hyper-V Manager first.");
     }
 
     public bool VmExists(string vmId)
@@ -104,7 +104,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         foreach (var settings in Query(Connect(), "SELECT DefaultExternalDataRoot FROM Msvm_VirtualSystemManagementServiceSettingData"))
             using (settings)
                 if (settings["DefaultExternalDataRoot"] is string { Length: > 0 } root) return root;
-        throw new VmTransferException("Hyper-V did not return its default VM folder.");
+        throw new VmTransferException("Hyper-V did not say where it keeps new VMs, so nothing was imported.");
     }
 
     public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
@@ -184,7 +184,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         if (result["ImportedSystem"] is string { Length: > 0 } path) return Get(scope, path);
         using var job = Get(scope, (string)result["Job"]);
         return Related(job, "Msvm_PlannedComputerSystem", "Msvm_AffectedJobElement").FirstOrDefault()
-            ?? throw new VmTransferException("Hyper-V did not return the imported VM.");
+            ?? throw new VmTransferException("Hyper-V read the VM but did not hand it back, so it was not imported.");
     }
 
     /// <summary>Points each disk at its file in the export. The definition still names the old PC's paths.</summary>
@@ -200,7 +200,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
                 {
                     var here = Path.Combine(disks, Path.GetFileName(file));
                     if (!File.Exists(here))
-                        throw new VmTransferException($"The disk {Path.GetFileName(file)} is missing from the export.");
+                        throw new VmTransferException($"The disk {Path.GetFileName(file)} is missing from the export, so the VM was not imported.");
                     if (string.Equals(here, file, StringComparison.OrdinalIgnoreCase)) continue;
                     storage["HostResource"] = new[] { here };
                     Run(scope, "ModifyResourceSettings", p => p["ResourceSettings"] = new[] { storage.GetText(TextFormat.WmiDtd20) });

@@ -22,7 +22,7 @@ public sealed class ProxmoxExporter(IVmTransferHost host, ILogger log)
         var vm     = Check(vmId);
         var folder = Path.Combine(parent, VmTransferRules.FolderName(vm.Name) + " for Proxmox");
         if (File.Exists(folder) || Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
-            throw new VmTransferException($"{folder} already exists and is not empty. Choose another folder.");
+            throw new VmTransferException($"{folder} already exists and is not empty. Choose another destination, or move that folder first. Nothing is overwritten.");
 
         log.LogInformation("Proxmox export: '{Vm}' ({Id}) started", vm.Name, vm.Id);
         Directory.CreateDirectory(folder);

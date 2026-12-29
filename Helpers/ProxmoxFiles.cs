@@ -24,18 +24,26 @@ public static class ProxmoxFiles
     private const string IsoUrl  =
         "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/" + IsoName;
 
-    public const string TpmWarning =
-        "The virtual TPM is not moved. If the VM uses BitLocker, save its recovery key and suspend BitLocker first.";
+    public static readonly string ExportText = VmTransferRules.Bullets(
+        "Copies the VM's disks unchanged.",
+        "Adds a script that creates the VM on a Proxmox server, and instructions to follow there.");
+
+    public static readonly string TpmWarning = VmTransferRules.Bullets(
+        "The contents of the VM's virtual TPM cannot be moved to Proxmox.",
+        "The app cannot see whether Windows in the VM uses BitLocker.",
+        "If it does: save the recovery key outside the VM, suspend BitLocker inside the VM, and shut the VM down "
+      + "fully before exporting.",
+        "Without these steps Windows asks for the recovery key on Proxmox. Without the key, the data cannot be opened.");
 
     /// <summary>Why the VM cannot be exported to Proxmox, or null when it can.</summary>
     public static string? Refusal(VmHardware vm) => vm switch
     {
-        { State: "Unknown" } => $"The state of {vm.Name} could not be read.",
-        { State: "Saved" } => $"{vm.Name} is saved. Start it, then shut it down fully.",
-        { State: not "Off" } => $"{vm.Name} is not stopped ({vm.State}). Shut it down first.",
-        { Checkpoints: > 0 } => $"{vm.Name} has checkpoints. Apply or delete them in Hyper-V Manager first.",
+        { State: "Unknown" } => $"The state of {vm.Name} could not be read, so it was not exported.",
+        { State: "Saved" } => $"{vm.Name} is saved. Proxmox cannot open its saved memory. Start it, then shut it down fully.",
+        { State: not "Off" } => $"{vm.Name} is not stopped (its state is {vm.State}). Shut it down first.",
+        { Checkpoints: > 0 } => $"{vm.Name} has checkpoints. Its disks are not complete without them. Apply or delete them in Hyper-V Manager first.",
         { Disks.Count: 0 } => $"{vm.Name} has no virtual hard disk to export.",
-        { Disks.Count: > MostDisks } => $"{vm.Name} has more than {MostDisks} disks, the most the export supports.",
+        { Disks.Count: > MostDisks } => $"{vm.Name} has more than {MostDisks} disks, which the Proxmox script cannot attach.",
         _ => null,
     };
 

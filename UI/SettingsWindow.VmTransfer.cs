@@ -1,7 +1,6 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Windows.Storage.Pickers;
 using HyperVManagerTray.Helpers;
 using HyperVManagerTray.Models;
 using HyperVManagerTray.Services;
@@ -16,6 +15,12 @@ internal sealed partial class SettingsWindow
     // Redraws the progress and the buttons. Replaced with the section, so it never touches old controls.
     private Action? _refreshTransfer;
 
+    // Where both kinds of export go, as typed. Never saved; the window takes it along when it closes.
+    private string _exportDestination = "";
+
+    // By VM ID for an export and by folder for an import. Cleared when the window closes, and never saved or logged.
+    private readonly Dictionary<string, string> _certificatePasswords = new(StringComparer.OrdinalIgnoreCase);
+
     private void OnTransferChanged()
     {
         if (!_closed) _refreshTransfer?.Invoke();
@@ -28,6 +33,7 @@ internal sealed partial class SettingsWindow
         {
             Text = "Advanced", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 0),
         });
+        panel.Children.Add(Description(VmTransferRules.AdvancedText));
 
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var normal = status.Foreground;
@@ -45,7 +51,8 @@ internal sealed partial class SettingsWindow
         var import  = new Button { Content = "Import…" };
         import.Click += (_, _) => _ = GuardedAsync("import the VM", ImportVmAsync);
         buttons.Add(import);
-        panel.Children.Add(SettingRow("Import a VM", null, import));
+        panel.Children.Add(SettingRow("Import a VM", VmTransferRules.ImportText, import));
+        panel.Children.Add(BuildDestinationCard());
 
         var list = new StackPanel { Spacing = 8 };
         panel.Children.Add(list);
@@ -89,6 +96,58 @@ internal sealed partial class SettingsWindow
         return panel;
     }
 
+    private Border BuildDestinationCard()
+    {
+        var box = new TextBox
+        {
+            Header = "Export destination", Text = _exportDestination,
+            PlaceholderText = @"C:\Exports or \\server\share\Exports",
+        };
+        var browse = new Button { Content = "Browse…", VerticalAlignment = VerticalAlignment.Bottom };
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(browse, 1);
+        row.Children.Add(box);
+        row.Children.Add(browse);
+
+        var needs = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        void ShowNeeds()
+        {
+            var lines = ExportDestination.Prerequisites(ExportDestination.Normalise(_exportDestination), Environment.MachineName);
+            needs.Text       = "Needed for a network path:\n" + VmTransferRules.Bullets(lines);
+            needs.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        box.TextChanged += (_, _) => { _exportDestination = box.Text; ShowNeeds(); };
+        browse.Click += (_, _) => _ = GuardedAsync("choose a folder", async () =>
+        {
+            // A share is not opened here: one that does not answer would hold the dialog back.
+            var typed = ExportDestination.Normalise(_exportDestination);
+            var start = !ExportDestination.IsShare(typed) && await Task.Run(() => DestinationRefusal(typed)) is null
+                ? typed : FolderDialog.ThisPc;
+            if (await PickFolderAsync("Choose the export destination", "Export here", start, DestinationRefusal) is { } chosen
+                && !_closed)
+                box.Text = chosen;
+        });
+        ShowNeeds();
+
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(row);
+        content.Children.Add(Description(VmTransferRules.DestinationText));
+        content.Children.Add(needs);
+        return Card(content);
+    }
+
+    private static string? DestinationRefusal(string path) => DestinationVolume.Refusal(path, UiActivityLog.Logger);
+
+    /// <summary>The export destination, checked now rather than after the questions have been answered.</summary>
+    /// <exception cref="VmTransferException">Nothing can be exported there.</exception>
+    private async Task<string> CheckedDestinationAsync()
+    {
+        var path = ExportDestination.Normalise(_exportDestination);
+        return await Task.Run(() => DestinationRefusal(path)) is { } refusal ? throw new VmTransferException(refusal) : path;
+    }
+
     private async Task ExplainEmptyListAsync(StackPanel list, HyperVInventory hyperV)
     {
         var enabled = hyperV.Readable || await Task.Run(HyperVFeature.IsEnabled);
@@ -110,40 +169,44 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    // The Windows App SDK picker rather than the Windows one, which does not open in an elevated app.
-    private async Task<string?> PickFolderAsync(string title, string button) =>
-        (await new FolderPicker(AppWindow.Id) { Title = title, CommitButtonText = button }.PickSingleFolderAsync())?.Path;
+    private Task<string?> PickFolderAsync(string title, string button, string? start = null, Func<string, string?>? refusal = null) =>
+        FolderDialog.PickAsync(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id), title, button, start, refusal);
 
     private async Task ExportVmAsync(HostVm vm)
     {
         // Refused before anything is asked, and again by the exporter when the work starts.
-        var facts = await Task.Run(() => _transfers.Exporter.Check(vm.Id));
+        var facts  = await Task.Run(() => _transfers.Exporter.Check(vm.Id));
+        var parent = await CheckedDestinationAsync();
 
         string? password = null;
-        if (facts.HasVirtualTpm && (password = await AskNewPasswordAsync(facts.Name)) is null) return;
+        if (facts.HasVirtualTpm && !_certificatePasswords.TryGetValue(vm.Id, out password))
+        {
+            if ((password = await AskNewPasswordAsync(facts.Name)) is null || _closed) return;
+            _certificatePasswords[vm.Id] = password;
+        }
 
-        if (await PickFolderAsync($"Choose where to export {facts.Name}", "Export here") is not { } parent) return;
         await _transfers.RunAsync($"Exporting {facts.Name}.",
             (progress, ct) => _transfers.Exporter.Export(vm.Id, parent, password, progress, ct),
             done => $"{facts.Name} is exported to {done.Folder}." + (done.Warning is null ? "" : $" Hyper-V added a warning: {done.Warning}"),
-            cancelled: $"The export of {facts.Name} was cancelled.");
+            cancelled: $"The export of {facts.Name} was cancelled. The unfinished files are removed.");
     }
 
     private async Task ExportToProxmoxAsync(HostVm vm)
     {
         var hardware = await Task.Run(() => _transfers.Proxmox.Check(vm.Id));
+        var parent   = await CheckedDestinationAsync();
         if (await AskProxmoxAsync(hardware) is not { } options) return;
 
-        if (await PickFolderAsync($"Choose where to export {hardware.Name}", "Export here") is not { } parent) return;
         await _transfers.RunAsync($"Exporting {hardware.Name} for Proxmox.",
             (progress, ct) => _transfers.Proxmox.Export(vm.Id, parent, options, progress, ct),
             folder => $"{hardware.Name} is exported to {folder}. Follow {ProxmoxFiles.InstructionsName} in that folder.",
-            cancelled: $"The export of {hardware.Name} was cancelled.");
+            cancelled: $"The export of {hardware.Name} was cancelled. The unfinished files are removed.");
     }
 
     private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)
     {
         var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(DialogText(ProxmoxFiles.ExportText));
         if (vm.HasVirtualTpm) panel.Children.Add(DialogText(ProxmoxFiles.TpmWarning));
 
         var guest = new ComboBox { Header = "System in the VM", PlaceholderText = "Choose", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -156,15 +219,19 @@ internal sealed partial class SettingsWindow
         }) guest.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         panel.Children.Add(guest);
 
-        var staged     = new RadioButton { Content = "VirtIO", IsChecked = true };
-        var compatible = new RadioButton { Content = "Compatible" };
+        var staged = new RadioButton
+        {
+            Content = DialogText("VirtIO: faster. The script stops once while drivers are installed in Windows."),
+            IsChecked = true,
+        };
+        var compatible = new RadioButton { Content = DialogText("Compatible: slower, with no driver steps. VirtIO can be set up manually later.") };
         var mode = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed };
         mode.Children.Add(DialogText("Virtual disk and network card"));
         mode.Children.Add(staged);
         mode.Children.Add(compatible);
         panel.Children.Add(mode);
 
-        var dialog = Dialog($"Export {vm.Name} to Proxmox", panel, "Choose folder…");
+        var dialog = Dialog($"Export {vm.Name} to Proxmox", panel, "Export");
         ProxmoxGuest? Chosen() => (guest.SelectedItem as ComboBoxItem)?.Tag is ProxmoxGuest g ? g : null;
         guest.SelectionChanged += (_, _) =>
         {
@@ -180,7 +247,7 @@ internal sealed partial class SettingsWindow
         if (!await Task.Run(HyperVFeature.IsEnabled))
         {
             if (!NativeMethods.Confirm(VmTransferRules.EnableHyperVPrompt, AppInfo.Name)) return;
-            if (await _transfers.RunAsync("Enabling Hyper-V.",
+            if (await _transfers.RunAsync("Enabling Hyper-V. This can take several minutes.",
                 (progress, _) => { HyperVFeature.Enable(progress); return VmTransferRules.RestartNeeded; },
                 done => done, cancelled: null) is { } restart)
                 NativeMethods.Info(restart, AppInfo.Name);
@@ -201,7 +268,7 @@ internal sealed partial class SettingsWindow
         var vm = await _transfers.RunAsync($"Importing {choice.Request.CopyName ?? manifest.VmName}.",
             (progress, ct) => _transfers.Importer.Import(choice.Request, choice.Password, progress, ct),
             done => string.Join(" ", done.Notes.Prepend($"{done.Name} is imported.")),
-            cancelled: "The import was cancelled.");
+            cancelled: "The import was cancelled. No VM was added.");
         if (vm is null) return;
 
         if (NativeMethods.Confirm(VmTransferRules.ManagePrompt(vm.Name), AppInfo.Name))
@@ -237,7 +304,7 @@ internal sealed partial class SettingsWindow
         panel.Children.Add(first);
         panel.Children.Add(second);
 
-        var dialog = Dialog($"Export {vmName}", panel, "Choose folder…");
+        var dialog = Dialog($"Export {vmName}", panel, "Export");
         void Check() => dialog.IsPrimaryButtonEnabled = first.Password.Length > 0 && first.Password == second.Password;
         first.PasswordChanged  += (_, _) => Check();
         second.PasswordChanged += (_, _) => Check();
@@ -251,14 +318,14 @@ internal sealed partial class SettingsWindow
         TextBox? name = null;
         if (exists)
         {
-            panel.Children.Add(DialogText($"{manifest.VmName} is already on this PC."));
+            panel.Children.Add(DialogText(VmTransferRules.CopyText(manifest.VmName)));
             name = new TextBox { Header = "Name of the copy", Text = $"{manifest.VmName} copy", MaxLength = 100 };
             panel.Children.Add(name);
         }
 
         string? ownFolder = null;
         var byDefault = new RadioButton { Content = DialogText($"Copy to Hyper-V's default folder ({defaultFolder})"), IsChecked = true };
-        var inPlace   = new RadioButton { Content = DialogText("Use the files where they are") };
+        var inPlace   = new RadioButton { Content = DialogText("Use the files where they are. The VM runs from the export folder, which must stay in place.") };
         var ownText   = DialogText("Copy to another folder");
         var own       = new RadioButton { Content = ownText };
         var pick      = new Button { Content = "Choose folder…", IsEnabled = false };
@@ -270,8 +337,12 @@ internal sealed partial class SettingsWindow
         PasswordBox? password = null;
         if (hasCertificates)
         {
-            password = new PasswordBox { Header = "Password chosen at export" };
+            password = new PasswordBox
+            {
+                Header = "Password chosen at export", Password = _certificatePasswords.GetValueOrDefault(folder) ?? "",
+            };
             panel.Children.Add(password);
+            panel.Children.Add(DialogText(VmTransferRules.ImportPasswordText));
         }
 
         var dialog = Dialog($"Import {manifest.VmName}", panel, exists ? "Import as a copy" : "Import");
@@ -294,7 +365,8 @@ internal sealed partial class SettingsWindow
         });
         Check();
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return null;
+        if (password is not null) _certificatePasswords[folder] = password.Password;
         var into = inPlace.IsChecked == true ? null : own.IsChecked == true ? ownFolder : defaultFolder;
         return (new VmImportRequest(folder, into, name?.Text.Trim()), password?.Password);
     }

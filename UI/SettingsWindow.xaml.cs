@@ -288,6 +288,7 @@ internal sealed partial class SettingsWindow : Window
         // save below, which has its own early return.
         NetworkChange.NetworkAddressChanged -= _onHostNetworkChanged;
         _transfers.Changed -= OnTransferChanged;   // outlives this window
+        _certificatePasswords.Clear();
 
         try
         {

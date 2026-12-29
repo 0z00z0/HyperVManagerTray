@@ -182,6 +182,7 @@
 
     <!-- VM export and import. Services\HyperVTransferHost.cs, which acts on real VMs, is NOT linked. -->
     <Compile Include="..\Helpers\VmTransferRules.cs"      Link="Linked\VmTransferRules.cs" />
+    <Compile Include="..\Helpers\ExportDestination.cs"    Link="Linked\ExportDestination.cs" />
     <Compile Include="..\Services\IVmTransferHost.cs"     Link="Linked\IVmTransferHost.cs" />
     <Compile Include="..\Services\GuardianCertificates.cs" Link="Linked\GuardianCertificates.cs" />
     <Compile Include="..\Services\VmExporter.cs"          Link="Linked\VmExporter.cs" />

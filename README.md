@@ -200,6 +200,11 @@ Right-click the tray icon → **Settings…**. Seven sections in a sidebar; ever
 
 **Settings → Managed VMs → Advanced** lists every VM on the host, managed or not. **Export…** copies a stopped or saved VM, its disks and its checkpoints into a new folder; a running VM is refused, never stopped. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
 
+**Export destination** is shared by both kinds of export and is kept until Settings closes:
+
+- A fixed physical disk is accepted. A mapped network drive, a virtual disk, a removable drive and a RAM drive are refused.
+- A network path such as `\\server\share\folder` is accepted. Hyper-V writes there with the computer account and the app with the signed-in user, so both need share permission Change and NTFS permission Modify. A computer account needs a domain; on a workgroup PC, export to a local disk. **Export to Proxmox…** needs access for the signed-in user only.
+
 On the new PC:
 
 1. Install the app and choose **Import…**. If Hyper-V is not enabled, the app offers to enable it; restart Windows, then choose **Import…** again.

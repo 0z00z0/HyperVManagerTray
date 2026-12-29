@@ -23,7 +23,8 @@ public sealed record VmExportManifest(string VmId, string VmName, bool HasVirtua
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* reported below */ }
         throw new VmTransferException(
-            $"That folder is not a complete export. Choose the one that holds {FileName}.");
+            "That folder is not a complete export made by this app. Choose the folder named after the VM, "
+          + $"the one that holds {FileName}.");
     }
 }
 
@@ -51,7 +52,7 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
 
         var folder = Path.Combine(parent, VmTransferRules.FolderName(vm.Name));
         if (Path.Exists(folder))
-            throw new VmTransferException($"{folder} already exists. Choose another folder.");
+            throw new VmTransferException($"{folder} already exists. Choose another destination, or move that folder first. Nothing is overwritten.");
 
         log.LogInformation("Export: '{Vm}' ({Id}) started", vm.Name, vm.Id);
         Directory.CreateDirectory(folder);

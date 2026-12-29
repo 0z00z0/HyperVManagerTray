@@ -59,7 +59,7 @@ public sealed class GuardianCertificates
         }
         catch (CryptographicException ex)
         {
-            throw new VmTransferException("The virtual TPM certificates could not be read on this PC.", ex);
+            throw new VmTransferException("The certificates that open the virtual TPM could not be read on this PC. Nothing was exported.", ex);
         }
 
         try
@@ -74,7 +74,7 @@ public sealed class GuardianCertificates
     {
         var matching = all.Where(c => c.Subject.Contains(subject, StringComparison.OrdinalIgnoreCase)).ToList();
         if (matching.Count == 0)
-            throw new VmTransferException($"The certificate \"{subject}\" is not on this PC.");
+            throw new VmTransferException($"The certificate \"{subject}\" is not on this PC, so the virtual TPM could not be opened elsewhere. Nothing was exported.");
 
         for (int i = 0; i < matching.Count; i++)
         {
@@ -88,7 +88,7 @@ public sealed class GuardianCertificates
             {
                 _log.LogWarning("Certificate export: '{Subject}' failed, private key not exportable", matching[i].Subject);
                 throw new VmTransferException(
-                    $"The private key of \"{subject}\" is missing or not exportable.", ex);
+                    $"The private key of \"{subject}\" is missing or marked as not exportable on this PC. Without it the virtual TPM cannot be opened elsewhere. Nothing was exported.", ex);
             }
 
             var name = i == 0 ? $"{fileName}.pfx" : $"{fileName} {i + 1}.pfx";
@@ -109,7 +109,7 @@ public sealed class GuardianCertificates
         {
             using var certificate = Load(path, password, X509KeyStorageFlags.EphemeralKeySet);
             if (!certificate.HasPrivateKey)
-                throw new VmTransferException($"{Path.GetFileName(path)} holds no private key.");
+                throw new VmTransferException($"{Path.GetFileName(path)} holds no private key, so it cannot open the virtual TPM. Nothing was imported.");
             files.Add((path, certificate.Subject, certificate.Thumbprint));
         }
 
@@ -141,11 +141,11 @@ public sealed class GuardianCertificates
         try { return X509CertificateLoader.LoadPkcs12FromFile(path, password, flags); }
         catch (CryptographicException ex) when (ex.HResult == WrongPassword)
         {
-            throw new VmTransferException("The password does not open the certificate files.", ex);
+            throw new VmTransferException("The password does not open the certificate files. Nothing was imported.", ex);
         }
         catch (CryptographicException ex)
         {
-            throw new VmTransferException($"{Path.GetFileName(path)} could not be read.", ex);
+            throw new VmTransferException($"{Path.GetFileName(path)} could not be read. Nothing was imported.", ex);
         }
     }
 }

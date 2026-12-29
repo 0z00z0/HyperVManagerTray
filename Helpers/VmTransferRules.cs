@@ -11,8 +11,8 @@ public static class VmTransferRules
     public static string? ExportRefusal(string vmName, string state) => state switch
     {
         "Off" or "Saved" => null,
-        "Unknown" => $"The state of {vmName} could not be read.",
-        _ => $"{vmName} is not stopped ({state}). Shut it down or save it first.",
+        "Unknown" => $"The state of {vmName} could not be read, so it was not exported.",
+        _ => $"{vmName} is not stopped (its state is {state}). Shut it down or save it first.",
     };
 
     /// <summary><paramref name="vmName"/> as a folder name: characters Windows does not allow become a dash.</summary>
@@ -32,36 +32,65 @@ public static class VmTransferRules
         return path;
     }
 
-    public const string ExportPasswordText =
-        "Needed to import the VM. It cannot be recovered.";
+    /// <summary>Short statements as a list, one line each.</summary>
+    public static string Bullets(params IEnumerable<string> lines) => string.Join('\n', lines.Select(line => "• " + line));
+
+    public static readonly string AdvancedText = Bullets(
+        "Moves a VM to another PC or to a Proxmox server.",
+        "Lists every VM on this PC, managed or not.",
+        "A VM must be shut down or saved before Export, and shut down before Export to Proxmox. The app never stops a VM.");
+
+    public static readonly string DestinationText = Bullets(
+        "Used by Export and Export to Proxmox. Each VM gets its own folder there.",
+        @"A fixed physical disk, or a network path such as \\server\share.",
+        "Kept until Settings closes.");
+
+    public static readonly string ImportText = Bullets(
+        "Choose the folder an export created.",
+        "The VM is added to this PC and is not started.");
+
+    public static readonly string ExportPasswordText = Bullets(
+        "Two certificates on this PC open the VM's virtual TPM. Without them the VM does not start on another PC.",
+        "They are saved beside the exported VM, protected by this password.",
+        "They open the virtual TPM of every VM made on this PC. Keep the export as safe as the VM's own disk.",
+        "The password is needed for the import and cannot be recovered.",
+        "It is reused for this VM until Settings closes, and is never saved.");
+
+    public static readonly string ImportPasswordText = Bullets(
+        "The certificates that open the VM's virtual TPM are added to this PC first.",
+        "Certificates already on this PC are not changed.");
+
+    public static string CopyText(string vmName) => Bullets(
+        $"{vmName} is already on this PC and is not changed.",
+        "The copy is a separate VM with its own ID and new MAC addresses.");
 
     /// <summary>Why the list of VMs is empty, or null when it is not.</summary>
     public static string? EmptyListReason(bool enabled, bool readable, int vms) =>
-        !enabled ? "Hyper-V is not enabled on this PC."
+        !enabled ? "Hyper-V is not enabled on this PC, so there are no VMs to export. Import offers to enable it."
         : !readable ? NotAnswering
         : vms == 0 ? "There are no VMs on this PC." : null;
 
     public const string NotAnswering =
-        "Hyper-V does not answer. Restart Windows, or start the service Hyper-V Virtual Machine Management.";
+        "Hyper-V does not answer. If it was just enabled, restart Windows. Otherwise check that the service "
+      + "Hyper-V Virtual Machine Management is running.";
 
     public const string EnableHyperVPrompt =
-        "Hyper-V is not enabled on this PC. Enable it now? Windows has to be restarted afterwards.";
+        "Hyper-V is not enabled on this PC, so no VM can be imported.\n\n"
+      + "Enable it now? Windows has to be restarted afterwards.";
 
     public const string RestartNeeded =
-        "Hyper-V is enabled. Restart Windows to finish.";
+        "Hyper-V is enabled. Restart Windows to finish, then choose Import again.";
 
     public static string ManagePrompt(string vmName) =>
-        $"{vmName} is imported. Add it to the managed VMs?";
+        $"{vmName} is imported.\n\nAdd it to the managed VMs? The app reconnects the network adapter of a managed VM "
+      + "when the host network changes.";
 
     /// <summary>What to say instead of Hyper-V's own text when a network folder denied an export; null for any
     /// other failure. Hyper-V writes the files itself, with the PC's account rather than the user's.</summary>
     public static string? ShareAccessRefusal(string folder, string hyperVError, string pcName) =>
-        IsNetworkPath(folder) && hyperVError.Contains("0x80070005", StringComparison.OrdinalIgnoreCase)
+        ExportDestination.IsShare(folder) && hyperVError.Contains("0x80070005", StringComparison.OrdinalIgnoreCase)
             ? "Hyper-V writes with this PC's computer account, which the share denies.\n"
             + $"Grant {pcName}$ share permission Change and NTFS permission Modify on the destination folder.\n"
             + "Computer accounts need a domain; a workgroup PC must export to a local disk."
             : null;
-
-    private static bool IsNetworkPath(string path) =>
-        path.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(path).DriveType == DriveType.Network;
 }
