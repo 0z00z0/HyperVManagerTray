@@ -33,5 +33,6 @@ public interface IVmTransferHost
 
     /// <summary>Registers the VM whose files lie in <paramref name="folder"/>, using them where they are.</summary>
     /// <param name="newName">Set for a copy, which also gets a new VM ID and new MAC addresses.</param>
-    ImportedVm Register(string folder, string? newName, CancellationToken ct);
+    /// <param name="step">Told what is under way, in the words of <see cref="Helpers.ImportProgressRules"/>.</param>
+    ImportedVm Register(string folder, string? newName, Action<string> step, CancellationToken ct);
 }

@@ -17,7 +17,7 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
 
     /// <exception cref="VmTransferException">Refused or failed.</exception>
     /// <exception cref="OperationCanceledException">Cancelled before the VM was registered.</exception>
-    public ImportedVm Import(VmImportRequest request, string? password, IProgress<int> progress, CancellationToken ct)
+    public ImportedVm Import(VmImportRequest request, string? password, IProgress<ExportProgress> progress, CancellationToken ct)
     {
         var manifest = VmExportManifest.ReadFrom(request.Folder);
         if (request.CopyName is null && host.VmExists(manifest.VmId))
@@ -26,6 +26,7 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
         var notes = new List<string>();
         if (GuardianCertificates.FilesIn(request.Folder).Count > 0)
         {
+            progress.Report(ImportProgressRules.WithStep(null, ImportProgressRules.CertificatesStep));
             var result = certificates.Import(request.Folder, password ?? "");
             foreach (var subject in result.SameNameOnHost)
                 notes.Add($"This PC already had a different certificate named \"{subject}\". Both are kept.");
@@ -39,7 +40,7 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
         ImportedVm vm;
         if (request.CopyInto is null)
         {
-            vm = host.Register(request.Folder, request.CopyName, ct);
+            vm = host.Register(request.Folder, request.CopyName, step => progress.Report(ImportProgressRules.WithStep(null, step)), ct);
         }
         else
         {
@@ -49,9 +50,11 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
             {
                 var root = ExportedFiles.Locate(request.Folder);
                 // The certificates open every VM of the old PC, so they are not spread to the VM's folder.
-                FolderCopy.Copy(root, folder,
-                    [Path.Combine(root, VmExportManifest.FileName), .. GuardianCertificates.FilesIn(root)], progress, ct);
-                vm = host.Register(folder, request.CopyName, ct);
+                var plan  = FolderCopy.Plan(root, folder, [Path.Combine(root, VmExportManifest.FileName), .. GuardianCertificates.FilesIn(root)]);
+                var files = plan.Select(p => ImportProgressRules.Describe(p.From, new FileInfo(p.From).Length)).ToList();
+                var last  = ImportProgressRules.FromCopied(files, new long[files.Count]);
+                FolderCopy.CopyFiles(plan, copied => progress.Report(last = ImportProgressRules.FromCopied(files, copied)), ct);
+                vm = host.Register(folder, request.CopyName, step => progress.Report(ImportProgressRules.WithStep(last, step)), ct);
             }
             catch
             {

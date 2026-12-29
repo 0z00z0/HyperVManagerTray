@@ -5,16 +5,12 @@ public static class FolderCopy
 {
     private const int ReportEvery = 250;   // milliseconds
 
-    /// <summary>Copies everything in <paramref name="source"/> into <paramref name="target"/>.</summary>
+    /// <summary>Everything in <paramref name="source"/>, each file with where it goes in <paramref name="target"/>.</summary>
     /// <param name="except">Paths of files in <paramref name="source"/> to leave out.</param>
-    public static void Copy(string source, string target, IReadOnlyList<string> except, IProgress<int> progress, CancellationToken ct)
-    {
-        List<(string From, string To)> files = [.. Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+    public static List<(string From, string To)> Plan(string source, string target, IReadOnlyList<string> except) =>
+        [.. Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
             .Except(except, StringComparer.OrdinalIgnoreCase)
             .Select(f => (f, Path.Combine(target, Path.GetRelativePath(source, f))))];
-        long total = Math.Max(1, files.Sum(f => new FileInfo(f.From).Length));
-        CopyFiles(files, copied => progress.Report((int)(copied.Sum() * 100 / total)), ct);
-    }
 
     /// <param name="report">Called now and then, and after each file, with the bytes copied of every file.</param>
     public static void CopyFiles(IReadOnlyList<(string From, string To)> files, Action<IReadOnlyList<long>> report, CancellationToken ct)

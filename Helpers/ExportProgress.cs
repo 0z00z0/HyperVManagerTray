@@ -11,13 +11,24 @@ public sealed record ExportRow(string Label, long Done, long Size, bool Finished
     public string StateText => Finished ? "Done" : $"{Percent}%";
 }
 
-/// <summary>How far an export has come.</summary>
-/// <param name="Total">Zero when the size of a disk could not be read.</param>
+/// <summary>How far an export or an import has come.</summary>
+/// <param name="Total">Zero when the size of a disk could not be read, or when nothing is copied.</param>
 /// <param name="Rows">Empty when only the total is known.</param>
 /// <param name="Estimated">The rows are worked out from the total rather than read from the files.</param>
-public sealed record ExportProgress(int Percent, long Done, long Total, IReadOnlyList<ExportRow> Rows, bool Estimated)
+/// <param name="Step">What an import does besides copying; null otherwise.</param>
+public sealed record ExportProgress(int Percent, long Done, long Total, IReadOnlyList<ExportRow> Rows, bool Estimated,
+    string? Step = null)
 {
     public string Text => Total > 0 ? $"{ExportProgressRules.OfText(Done, Total)}, {Percent}%" : $"{Percent}%";
+
+    public IReadOnlyList<string> Lines(TimeSpan elapsed)
+    {
+        List<string> lines = [];
+        if (Step is not null) lines.Add(Step);
+        if (Step is null || Total > 0) lines.Add($"Total: {Text}");
+        lines.Add($"Elapsed: {ExportProgressRules.ElapsedText(elapsed)}");
+        return lines;
+    }
 }
 
 /// <summary>Works out an export's progress per disk and in total. Pure, so it is testable.</summary>
@@ -76,7 +87,7 @@ public static class ExportProgressRules
     }
 
     /// <summary>At most <see cref="MaxDisks"/> disks, then one row for the others and one for the configuration.</summary>
-    private static List<ExportRow> Rows(IReadOnlyList<VmFile> files, long[] done, bool[] finished)
+    internal static List<ExportRow> Rows(IReadOnlyList<VmFile> files, long[] done, bool[] finished)
     {
         var all   = Enumerable.Range(0, files.Count).ToList();
         var disks = all.Where(i => IsDisk(files[i])).GroupBy(i => files[i].Group, StringComparer.OrdinalIgnoreCase).ToList();
@@ -98,9 +109,9 @@ public static class ExportProgressRules
             : Count(elapsed.Seconds, "second");
     }
 
-    private static bool IsDisk(VmFile file) => file.Kind is VmFileKind.Disk or VmFileKind.ParentDisk;
+    internal static bool IsDisk(VmFile file) => file.Kind is VmFileKind.Disk or VmFileKind.ParentDisk;
 
-    private static long Sum(IReadOnlyList<VmFile> files) => files.Sum(f => f.Size ?? 0);
+    internal static long Sum(IReadOnlyList<VmFile> files) => files.Sum(f => f.Size ?? 0);
 
     // Hyper-V writes the small configuration files anew, so their size differs from the original.
     private static long Written(VmFile file, long? found) =>

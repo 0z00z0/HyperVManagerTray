@@ -100,10 +100,10 @@ internal sealed partial class SettingsWindow
             status.Text       = _transfers.Status;
             status.Foreground = _transfers.IsError ? AppColors.IndicatorRedBrush : normal;
             bar.Visibility    = _transfers.Busy ? Visibility.Visible : Visibility.Collapsed;
-            // Copying reports a percentage; a short step does not, and then the bar only shows activity.
-            bar.IsIndeterminate = _transfers.Percent == 0;
+            // Copying reports a percentage; a step does not, and then the bar only shows activity.
+            bar.IsIndeterminate = _transfers.Percent == 0 || _transfers.Figures?.Step is not null;
             bar.Value           = _transfers.Percent;
-            figures.Show(_transfers.Export, _transfers.Elapsed);
+            figures.Show(_transfers.Figures, _transfers.Elapsed);
             cancel.Visibility = _transfers.CanCancel ? Visibility.Visible : Visibility.Collapsed;
             foreach (var button in buttons) button.IsEnabled = !_transfers.Busy;
         };

@@ -5,7 +5,7 @@ using HyperVManagerTray.Helpers;
 
 namespace HyperVManagerTray.UI;
 
-/// <summary>The figures of an export: the total, the time it has taken, and one line with a bar for each disk.</summary>
+/// <summary>The figures of an export or import: the step, the total, the time taken, and one line with a bar for each disk.</summary>
 internal sealed class ExportProgressView
 {
     private readonly TextBlock  _total     = SettingsStyle.Small("");
@@ -28,7 +28,7 @@ internal sealed class ExportProgressView
         Root.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
         if (progress is null) return;
 
-        _total.Text = $"Total: {progress.Text}\nElapsed: {ExportProgressRules.ElapsedText(elapsed)}";
+        _total.Text = string.Join("\n", progress.Lines(elapsed));
         _estimated.Visibility = progress.Estimated ? Visibility.Visible : Visibility.Collapsed;
         _rows.Visibility      = progress.Rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 

@@ -118,13 +118,14 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         return Finish(scope, result, progress, ct);
     }
 
-    public ImportedVm Register(string folder, string? newName, CancellationToken ct)
+    public ImportedVm Register(string folder, string? newName, Action<string> step, CancellationToken ct)
     {
         var scope       = Connect();
         var root        = ExportedFiles.Locate(folder);
         var checkpoints = Path.Combine(root, ExportedFiles.Checkpoints);
         var notes       = new List<string>();
 
+        step(ImportProgressRules.DefineStep);
         using var planned = ImportPlanned(scope, ExportedFiles.DefinitionIn(root),
             Directory.Exists(checkpoints) ? checkpoints : root, newId: newName is not null, ct);
         var vmId = HostIdentity.Bare(planned["Name"] as string);
@@ -132,6 +133,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         try
         {
             using var settings = SettingsOf(planned);
+            step(ImportProgressRules.DisksStep);
             PointDisksAt(scope, settings, Path.Combine(root, ExportedFiles.Disks), notes);
             foreach (var checkpoint in Related(planned, "Msvm_VirtualSystemSettingData", "Msvm_SnapshotOfVirtualSystem"))
                 using (checkpoint) PointDisksAt(scope, checkpoint, Path.Combine(root, ExportedFiles.Disks), notes: null);
@@ -146,6 +148,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
 
             // The last point where stopping leaves nothing behind.
             ct.ThrowIfCancellationRequested();
+            step(ImportProgressRules.FinishStep);
             Run(scope, "RealizePlannedSystem", p => p["PlannedSystem"] = planned.Path.Path);
         }
         catch

@@ -20,8 +20,8 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
     public bool   IsError { get; private set; }
     public int    Percent { get; private set; }
 
-    /// <summary>The figures of the export that is running, else null.</summary>
-    public ExportProgress? Export { get; private set; }
+    /// <summary>The figures of the export or import that is running, else null.</summary>
+    public ExportProgress? Figures { get; private set; }
     public TimeSpan Elapsed => _clock.Elapsed;
     public bool   Busy    => _cancel is not null;
     public bool   CanCancel { get; private set; }
@@ -56,16 +56,16 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
         _clock.Restart();
         Set(running, isError: false);
 
-        var progress = new UiProgress(ui, (percent, export) =>
+        var progress = new UiProgress(ui, (percent, figures) =>
         {
             if (_cancel != cancel) return;
-            (Percent, Export) = (percent, export);
+            (Percent, Figures) = (percent, figures);
             Changed?.Invoke();
         });
         // Keeps the elapsed time moving while a copy reports nothing.
         var tick = ui.CreateTimer();
         tick.Interval = TimeSpan.FromSeconds(1);
-        tick.Tick += (_, _) => { if (Export is not null) Changed?.Invoke(); };
+        tick.Tick += (_, _) => { if (Figures is not null) Changed?.Invoke(); };
         tick.Start();
         T? result = null;
         string message;
@@ -87,7 +87,7 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
 
         tick.Stop();
         _cancel   = null;
-        Export    = null;
+        Figures   = null;
         CanCancel = false;
         Set(message, failed);
         notify(Title, message, failed);
@@ -109,7 +109,7 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
         Changed?.Invoke();
     }
 
-    /// <summary>Takes a plain percentage, or the figures of an export, from any thread.</summary>
+    /// <summary>Takes a plain percentage, or the figures of an export or import, from any thread.</summary>
     internal sealed class UiProgress(DispatcherQueue ui, Action<int, ExportProgress?> show) : IProgress<int>, IProgress<ExportProgress>
     {
         public void Report(int value) => ui.TryEnqueue(() => show(value, null));

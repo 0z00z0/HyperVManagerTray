@@ -202,10 +202,43 @@ public sealed class VmTransferTests : IDisposable
         using var into = new TestFolder(_folder, "into");
 
         new VmImporter(new FakeHost("Off"), Certificates(), _log)
-            .Import(new VmImportRequest(export, into.Path, null), Password, new Progress<int>(), default);
+            .Import(new VmImportRequest(export, into.Path, null), Password, new Progress<ExportProgress>(), default);
 
         Assert.Equal([Path.Combine(into.Path, "Machine", "Virtual Machines", "id.vmcx")],
             Directory.GetFiles(into.Path, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void An_import_that_copies_shows_each_disk_and_then_the_step_with_the_disks_still_done()
+    {
+        var (export, root) = MakeExport("Machine", doubled: false);
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Virtual Hard Disks")).FullName, "d.vhdx"), new byte[5000]);
+        using var into = new TestFolder(_folder, "into");
+        var shown = new Collected();
+
+        new VmImporter(new FakeHost("Off"), Certificates(), _log).Import(new VmImportRequest(export, into.Path, null), null, shown, default);
+
+        Assert.Contains(shown, p => p.Step is null && p.Rows.Any(r => r.Label == "d.vhdx" && r.Percent < 100));
+        var last = shown[^1];
+        Assert.Equal((ImportProgressRules.DefineStep, 100, 5002L), (last.Step, last.Percent, last.Total));
+        Assert.Equal([("d.vhdx", "Done"), ("Configuration files", "Done")], last.Rows.Select(r => (r.Label, r.StateText)));
+    }
+
+    [Fact]
+    public void An_import_that_uses_the_files_where_they_are_shows_only_the_steps()
+    {
+        var (export, _) = MakeExport("Machine", doubled: false);
+        var shown = new Collected();
+
+        new VmImporter(new FakeHost("Off"), Certificates(), _log).Import(new VmImportRequest(export, null, null), null, shown, default);
+
+        Assert.Equal([ImportProgressRules.DefineStep], shown.Select(p => p.Step));
+        Assert.Empty(shown[0].Rows);
+    }
+
+    private sealed class Collected : List<ExportProgress>, IProgress<ExportProgress>
+    {
+        public void Report(ExportProgress value) => Add(value);
     }
 
     /// <param name="doubled">Whether the VM lies in a second folder of the same name.</param>
@@ -320,7 +353,11 @@ public sealed class VmTransferTests : IDisposable
 
         public bool VmExists(string vmId) => false;
         public string DefaultVmFolder() => "";
-        public ImportedVm Register(string folder, string? newName, CancellationToken ct) => new("id", "Machine", []);
+        public ImportedVm Register(string folder, string? newName, Action<string> step, CancellationToken ct)
+        {
+            step(ImportProgressRules.DefineStep);
+            return new("id", "Machine", []);
+        }
     }
 
     private sealed class TestFolder : IDisposable

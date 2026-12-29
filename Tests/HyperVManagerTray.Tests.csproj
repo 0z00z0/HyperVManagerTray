@@ -186,6 +186,7 @@
     <Compile Include="..\Services\IVmTransferHost.cs"     Link="Linked\IVmTransferHost.cs" />
     <Compile Include="..\Services\GuardianCertificates.cs" Link="Linked\GuardianCertificates.cs" />
     <Compile Include="..\Helpers\ExportProgress.cs"       Link="Linked\ExportProgress.cs" />
+    <Compile Include="..\Helpers\ImportProgress.cs"       Link="Linked\ImportProgress.cs" />
     <Compile Include="..\Services\ExportFolderProgress.cs" Link="Linked\ExportFolderProgress.cs" />
     <Compile Include="..\Services\VmExporter.cs"          Link="Linked\VmExporter.cs" />
     <Compile Include="..\Services\VmImporter.cs"          Link="Linked\VmImporter.cs" />
