@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Management;
 using HyperVManagerTray.Helpers;
 
@@ -6,53 +7,71 @@ namespace HyperVManagerTray.Services;
 /// <summary>Measures how much of a disk attached to this PC its volumes use. Only reads. BLOCKING.</summary>
 internal static class AttachedDisk
 {
-    // Holds no file system, so it is no reason to call the disk unreadable.
-    private const string ReservedPartition = "{e3c9e316-0b5c-4db8-817d-f92df00215ae}";
-
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
-    /// <summary>Used space on the disk at a SCSI address, or null when a volume cannot be read: an encrypted one,
-    /// or a file system Windows does not know. Windows takes a moment to find the volumes of a new disk.</summary>
-    public static long? UsedBytes(ManagementBaseObject image, CancellationToken ct)
+    /// <summary>Used space on the disk behind <paramref name="image"/>, or why it is unknown. Windows takes a
+    /// moment to find the volumes of a new disk, so it looks again until the answer is final.</summary>
+    public static UsedSpace Measure(ManagementBaseObject image, CancellationToken ct)
     {
-        for (var until = DateTime.UtcNow + Patience; DateTime.UtcNow < until;)
+        var devices = Connect(@"root\cimv2");
+        var storage = Connect(@"root\Microsoft\Windows\Storage");
+        var clock   = Stopwatch.StartNew();
+        while (true)
         {
-            if (DiskNumber(image) is { } number && UsedBytes(number) is { } used) return used;
-            if (ct.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500))) return null;
+            var space = Look(devices, storage, image);
+            if (space.IsFinal(clock.Elapsed) || ct.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500))) return space;
         }
-        return null;
     }
 
-    private static uint? DiskNumber(ManagementBaseObject image)
+    private static UsedSpace Look(ManagementScope devices, ManagementScope storage, ManagementBaseObject image)
     {
-        foreach (var drive in Query(@"root\cimv2", $"SELECT Index FROM Win32_DiskDrive WHERE SCSIPort={image["PortNumber"]}"
+        try
+        {
+            return DiskNumber(devices, image) is { } number ? OfDisk(storage, number) : new(UsedSpaceState.NotFound);
+        }
+        catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.Timedout) { return new(UsedSpaceState.NotFound); }
+    }
+
+    private static uint? DiskNumber(ManagementScope devices, ManagementBaseObject image)
+    {
+        foreach (var drive in Query(devices, $"SELECT Index FROM Win32_DiskDrive WHERE SCSIPort={image["PortNumber"]}"
             + $" AND SCSIBus={image["PathId"]} AND SCSITargetId={image["TargetId"]} AND SCSILogicalUnit={image["Lun"]}"))
             using (drive) return Convert.ToUInt32(drive["Index"]);
         return null;
     }
 
-    private static long? UsedBytes(uint diskNumber)
+    private static UsedSpace OfDisk(ManagementScope storage, uint number)
     {
-        long used  = 0;
-        bool found = false;
-        foreach (var partition in Query(@"root\Microsoft\Windows\Storage",
-            $"SELECT AccessPaths, GptType FROM MSFT_Partition WHERE DiskNumber={diskNumber}"))
+        foreach (var disk in Query(storage, $"SELECT IsOffline, PartitionStyle FROM MSFT_Disk WHERE Number={number}"))
+            using (disk)
+            {
+                if (disk["IsOffline"] is true) return new(UsedSpaceState.Offline);
+                if (disk["PartitionStyle"] is { } style && Convert.ToUInt16(style) == 0) return new(UsedSpaceState.NotInitialised);
+            }
+
+        var volumes = new List<UsedSpace>();
+        foreach (var partition in Query(storage, $"SELECT AccessPaths, GptType, MbrType FROM MSFT_Partition WHERE DiskNumber={number}"))
             using (partition)
             {
-                if (string.Equals(partition["GptType"] as string, ReservedPartition, StringComparison.OrdinalIgnoreCase)) continue;
+                if (UsedSpace.HoldsNoFiles(partition["GptType"] as string,
+                    partition["MbrType"] is { } type ? Convert.ToInt32(type) : null)) continue;
                 var volume = (partition["AccessPaths"] as string[])?.FirstOrDefault(p => p.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase));
-                if (volume is null || DestinationVolume.SpaceOf(volume) is not { } space) return null;
-                used += space.Total - space.Free;
-                found = true;
+                volumes.Add(volume is null ? new(UsedSpaceState.NoVolume)
+                    : DestinationVolume.SpaceOf(volume, out int error) is { } space ? new(UsedSpaceState.Measured, space.Total - space.Free)
+                    : UsedSpace.OfFailedRead(error));
             }
-        return found ? used : null;
+        return UsedSpace.OfDisk(volumes);
     }
 
-    private static List<ManagementBaseObject> Query(string scopePath, string wql)
+    private static ManagementScope Connect(string path)
     {
-        var scope = new ManagementScope(scopePath, new ConnectionOptions());
+        var scope = new ManagementScope(path, new ConnectionOptions());
         WmiLimits.ConnectBounded(scope);
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery(wql), WmiLimits.Enumeration());
+        return scope;
+    }
+
+    private static List<ManagementBaseObject> Query(ManagementScope scope, string wql)
+    {
+        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery(wql),
+            new System.Management.EnumerationOptions { Timeout = UsedSpace.Patience });
         using var results  = searcher.Get();
         return [.. results.Cast<ManagementBaseObject>()];
     }

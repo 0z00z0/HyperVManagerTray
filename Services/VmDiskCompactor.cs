@@ -53,17 +53,19 @@ public sealed class VmDiskCompactor(ILogger log)
     }
 
     /// <summary>Attaches the disk read-only for a moment to measure what its volumes use.</summary>
-    /// <returns>Null when a volume cannot be read.</returns>
-    public long? UsedSpace(string path, CancellationToken ct)
+    public UsedSpace UsedSpace(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return WhileAttached(path, scope =>
+        var space = WhileAttached(path, scope =>
         {
             foreach (var image in Images(scope))
                 using (image)
-                    if (IsImageOf(image, path)) return AttachedDisk.UsedBytes(image, ct);
-            return null;
+                    if (IsImageOf(image, path)) return AttachedDisk.Measure(image, ct);
+            return new UsedSpace(UsedSpaceState.NotFound);
         });
+        log.LogInformation("Compact: used space of '{Disk}': {State}, {Bytes} bytes, Windows error {Error}",
+            Path.GetFileName(path), space.State, space.Bytes, space.Error);
+        return space;
     }
 
     /// <returns>What it freed.</returns>

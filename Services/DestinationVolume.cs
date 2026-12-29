@@ -38,12 +38,16 @@ internal static class DestinationVolume
     public static long? FreeBytes(string path)
     {
         var root = new StringBuilder(path.Length + 260);
-        return GetVolumePathNameW(path, root, root.Capacity) ? SpaceOf(root.ToString())?.Free : null;
+        return GetVolumePathNameW(path, root, root.Capacity) ? SpaceOf(root.ToString(), out _)?.Free : null;
     }
 
-    /// <summary>The size and free space of a volume, by its root; null when it has no file system Windows can read.</summary>
-    public static (long Total, long Free)? SpaceOf(string volumeRoot) =>
-        GetDiskFreeSpaceExW(volumeRoot, out _, out var total, out var free) ? (total, free) : null;
+    /// <summary>The size and free space of a volume, by its root; null when it cannot be read, with the Windows error code.</summary>
+    public static (long Total, long Free)? SpaceOf(string volumeRoot, out int error)
+    {
+        bool read = GetDiskFreeSpaceExW(volumeRoot, out _, out var total, out var free);
+        error = read ? 0 : Marshal.GetLastPInvokeError();
+        return read ? (total, free) : null;
+    }
 
     private static int? BusType(string volumeName)
     {

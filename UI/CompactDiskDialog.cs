@@ -7,10 +7,10 @@ namespace HyperVManagerTray.UI;
 /// <summary>Shows the size of a VM's disks and asks how to compact one of them.</summary>
 internal static class CompactDiskDialog
 {
-    /// <param name="usedSpace">Measures a disk; null when it cannot be read.</param>
+    /// <param name="usedSpace">Measures a disk, or says why it cannot be measured.</param>
     /// <returns>Null when nothing is to be compacted. No measurement is running by then.</returns>
     public static async Task<(string Path, CompactMode Mode)?> ShowAsync(XamlRoot xamlRoot, ElementTheme theme, string vmName,
-        IReadOnlyList<CompactableDisk> disks, Func<string, CancellationToken, Task<long?>> usedSpace)
+        IReadOnlyList<CompactableDisk> disks, Func<string, CancellationToken, Task<UsedSpace>> usedSpace)
     {
         var disk = new ComboBox { Header = "Disk", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var d in disks)
@@ -61,16 +61,16 @@ internal static class CompactDiskDialog
         };
 
         CompactableDisk? Chosen() => (disk.SelectedItem as ComboBoxItem)?.Tag as CompactableDisk;
-        var measured  = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
+        var measured  = new Dictionary<string, UsedSpace>(StringComparer.OrdinalIgnoreCase);
         var cancel    = new CancellationTokenSource();
         var measuring = Task.CompletedTask;
 
-        void Refuse(string? text)
+        void Refuse(string? text, bool stops = true)
         {
             message.Text       = text ?? "";
             message.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
             ToolTipService.SetToolTip(message, text);
-            dialog.IsPrimaryButtonEnabled = text is null && Chosen() is not null;
+            dialog.IsPrimaryButtonEnabled = (text is null || !stops) && Chosen() is not null;
         }
         // One disk at a time: the one before is detached first.
         async Task MeasureAsync(Task previous, CompactableDisk chosen, CancellationToken ct)
@@ -81,16 +81,16 @@ internal static class CompactDiskDialog
             string? failure = null;
             try
             {
-                if (!measured.TryGetValue(chosen.Path, out var bytes)) bytes = await usedSpace(chosen.Path, ct);
+                if (!measured.TryGetValue(chosen.Path, out var space)) space = await usedSpace(chosen.Path, ct);
                 if (ct.IsCancellationRequested) return;
-                measured[chosen.Path] = bytes;
-                text = bytes is null ? "Not readable" : VmStorageRules.SizeText(bytes);
+                measured[chosen.Path] = space;
+                text = space.Text;
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex) { (text, failure) = ("Not readable", ex.Message); }
             if (ct.IsCancellationRequested) return;
             used.Text = text;
-            if (failure is not null) Refuse(failure);
+            if (failure is not null) Refuse(failure, DiskCompactRules.StopsCompacting(failure));
         }
         disk.SelectionChanged += (_, _) =>
         {
