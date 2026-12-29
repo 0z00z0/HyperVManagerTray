@@ -198,7 +198,16 @@ Right-click the tray icon → **Settings…**. Seven sections in a sidebar; ever
 
 ### Moving a VM to another PC
 
-**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. **Export…** opens a window that asks for the platform, Hyper-V or Proxmox, and for the destination. **Hyper-V** copies a VM that is shut down, with its disks and its checkpoints, into a new folder; pressing **Export…** for a VM in any other state, saved included, shows why it is refused. A VM is never stopped by an export. While it runs, the total and each disk are shown with the amount copied, the percentage and a bar, along with the elapsed time; past four disks, the rest share one line. The figures for each disk are estimates when Hyper-V reports only the total, and are left out when the destination cannot be read. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved beside it as `.pfx` files under a password chosen at export. The files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
+**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. **Export…** opens a window that asks for the platform, Hyper-V or Proxmox, and for the destination. **Hyper-V** copies a VM that is shut down, with its disks and its checkpoints, into one new folder named after the VM; if that folder exists already, the export is refused. Pressing **Export…** for a VM in any other state, saved included, shows why it is refused. A VM is never stopped by an export. While it runs, the total and each disk are shown with the amount copied, the percentage and a bar, along with the elapsed time; past four disks, the rest share one line. The figures for each disk are estimates when Hyper-V reports only the total, and are left out when the destination cannot be read. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved as `.pfx` files under a password chosen at export. The `.pfx` files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
+
+```
+<destination>\<VM name>\
+    Virtual Machines\      configuration
+    Virtual Hard Disks\    disks
+    Snapshots\             checkpoints
+    vm-export.json         written last: the export is complete
+    *.pfx                  certificates, for a VM with a virtual TPM
+```
 
 The **destination** is typed or chosen with **Browse…**, and is offered again until Settings closes. The window lists what a network path needs, and says why a VM or a destination is refused:
 
@@ -208,7 +217,7 @@ The **destination** is typed or chosen with **Browse…**, and is offered again 
 On the new PC:
 
 1. Install the app and choose **Import…**. If Hyper-V is not enabled, the app offers to enable it; restart Windows, then choose **Import…** again.
-2. Choose the folder named after the VM, and enter the password if the VM has a virtual TPM. The certificates are added first, and certificates already there are never replaced.
+2. Choose the folder named after the VM, or the folder around it when it holds only one export, and enter the password if the VM has a virtual TPM. The certificates are added first, and certificates already there are never replaced.
 3. Choose where the VM is kept. A VM that is already on the PC can be imported as a copy, with a new ID and new MAC addresses.
 4. Connect the network adapter to a virtual switch if the import says its old one is missing, then start the VM.
 

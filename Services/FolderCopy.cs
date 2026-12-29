@@ -6,9 +6,11 @@ public static class FolderCopy
     private const int ReportEvery = 250;   // milliseconds
 
     /// <summary>Copies everything in <paramref name="source"/> into <paramref name="target"/>.</summary>
-    public static void Copy(string source, string target, IProgress<int> progress, CancellationToken ct)
+    /// <param name="except">Paths of files in <paramref name="source"/> to leave out.</param>
+    public static void Copy(string source, string target, IReadOnlyList<string> except, IProgress<int> progress, CancellationToken ct)
     {
         List<(string From, string To)> files = [.. Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .Except(except, StringComparer.OrdinalIgnoreCase)
             .Select(f => (f, Path.Combine(target, Path.GetRelativePath(source, f))))];
         long total = Math.Max(1, files.Sum(f => new FileInfo(f.From).Length));
         CopyFiles(files, copied => progress.Report((int)(copied.Sum() * 100 / total)), ct);

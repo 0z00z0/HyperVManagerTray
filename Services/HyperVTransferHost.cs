@@ -107,7 +107,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
         options["CopySnapshotConfiguration"]  = (byte)0;   // every checkpoint
         options["CopyVmRuntimeInformation"]   = true;
         options["CopyVmStorage"]              = true;
-        options["CreateVmExportSubdirectory"] = true;
+        options["CreateVmExportSubdirectory"] = false;     // the folder is the VM's own already
 
         using var result = Invoke(scope, "ExportSystemDefinition", p =>
         {

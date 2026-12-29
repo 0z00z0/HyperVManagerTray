@@ -367,11 +367,12 @@ internal sealed partial class SettingsWindow
         if (!await Task.Run(() => HostInventory.ReadHyperV().Readable))
             throw new VmTransferException(VmTransferRules.NotAnswering);
 
-        if (await PickFolderAsync("Choose the exported VM's folder", "Import this") is not { } folder) return;
-        var (manifest, exists, hasCertificates, defaultFolder) = await Task.Run(() =>
+        if (await PickFolderAsync("Choose the exported VM's folder", "Import this") is not { } chosen) return;
+        var (folder, manifest, exists, hasCertificates, defaultFolder) = await Task.Run(() =>
         {
-            var read = VmExportManifest.ReadFrom(folder);
-            return (read, _transfers.Importer.IsOnThisPc(read), GuardianCertificates.FilesIn(folder).Count > 0,
+            var export = ExportedFiles.FindExport(chosen);
+            var read   = VmExportManifest.ReadFrom(export);
+            return (export, read, _transfers.Importer.IsOnThisPc(read), GuardianCertificates.FilesIn(export).Count > 0,
                     _transfers.Importer.DefaultFolder());
         });
 

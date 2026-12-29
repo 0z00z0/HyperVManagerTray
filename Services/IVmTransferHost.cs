@@ -21,7 +21,7 @@ public interface IVmTransferHost
     /// <summary>The files the VM consists of, with their sizes.</summary>
     IReadOnlyList<Helpers.VmFile> ReadFiles(string vmId);
 
-    /// <summary>Exports the VM into a new subfolder of <paramref name="folder"/>. Returns only when Hyper-V
+    /// <summary>Exports the VM straight into <paramref name="folder"/>, which exists. Returns only when Hyper-V
     /// has stopped writing, a cancelled export included.</summary>
     /// <returns>Hyper-V's warning when it finished with one, else null.</returns>
     string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct);

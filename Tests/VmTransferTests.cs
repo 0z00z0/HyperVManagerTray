@@ -78,6 +78,104 @@ public sealed class VmTransferTests : IDisposable
         Assert.Equal(explained, message?.Contains("EXAMPLE-PC$") ?? false);
     }
 
+    // ── Folders ──────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void The_export_goes_straight_into_one_folder_named_after_the_vm()
+    {
+        var host = new FakeHost("Off");
+
+        var export = Exporter(host).Export("id", _folder, null, Ignore, default);
+
+        Assert.Equal(Path.Combine(_folder, "Machine"), export.Folder);
+        Assert.Equal(export.Folder, host.ExportedInto);
+        Assert.Equal(["Virtual Machines", VmExportManifest.FileName],
+            Directory.GetFileSystemEntries(export.Folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void An_existing_folder_is_refused_and_left_alone()
+    {
+        var kept = Path.Combine(Directory.CreateDirectory(Path.Combine(_folder, "Machine")).FullName, "kept.txt");
+        File.WriteAllText(kept, "kept");
+        var host = new FakeHost("Off");
+
+        var refusal = Assert.Throws<VmTransferException>(() => Exporter(host).Export("id", _folder, null, Ignore, default));
+
+        Assert.Contains("already exists", refusal.Message);
+        Assert.False(host.Exported);
+        Assert.Equal("kept", File.ReadAllText(kept));
+    }
+
+    [Fact]
+    public void A_failed_export_removes_its_own_folder_and_nothing_else()
+    {
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "Other")).FullName;
+        var host  = new FakeHost("Off") { Failure = new VmTransferException("failed") };
+
+        Assert.Throws<VmTransferException>(() => Exporter(host).Export("id", _folder, null, Ignore, default));
+
+        Assert.True(host.Exported);
+        Assert.Equal([other], Directory.GetFileSystemEntries(_folder));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void An_export_is_found_in_either_layout_from_its_folder_or_the_one_around_it(bool doubled, bool around)
+    {
+        var (export, root) = MakeExport("Machine", doubled);
+
+        var found = ExportedFiles.FindExport(around ? _folder : export);
+
+        Assert.Equal(export, found);
+        Assert.Equal(root, ExportedFiles.Locate(found));
+    }
+
+    [Fact]
+    public void No_export_and_several_exports_are_refused_with_the_reason()
+    {
+        Assert.Contains(VmExportManifest.FileName, Assert.Throws<VmTransferException>(() => ExportedFiles.FindExport(_folder)).Message);
+
+        MakeExport("Machine", doubled: false);
+        MakeExport("Other", doubled: true);
+
+        Assert.Contains("several", Assert.Throws<VmTransferException>(() => ExportedFiles.FindExport(_folder)).Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_import_copies_the_vm_but_not_the_certificates_or_the_manifest(bool doubled)
+    {
+        _store.Add(GuardianCertificates.EncryptionSubject);
+        _store.Add(GuardianCertificates.SigningSubject);
+        var (export, _) = MakeExport("Machine", doubled);
+        Certificates().Export(export, Password);
+        using var into = new TestFolder(_folder, "into");
+
+        new VmImporter(new FakeHost("Off"), Certificates(), _log)
+            .Import(new VmImportRequest(export, into.Path, null), Password, new Progress<int>(), default);
+
+        Assert.Equal([Path.Combine(into.Path, "Machine", "Virtual Machines", "id.vmcx")],
+            Directory.GetFiles(into.Path, "*", SearchOption.AllDirectories));
+    }
+
+    /// <param name="doubled">Whether the VM lies in a second folder of the same name.</param>
+    private (string Export, string Root) MakeExport(string name, bool doubled)
+    {
+        var export = Directory.CreateDirectory(Path.Combine(_folder, name)).FullName;
+        var root   = doubled ? Path.Combine(export, name) : export;
+        WriteVm(root);
+        new VmExportManifest("id", name, false, DateTimeOffset.Now).WriteTo(export);
+        return (export, root);
+    }
+
+    private static void WriteVm(string root) => File.WriteAllText(
+        Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Virtual Machines")).FullName, "id.vmcx"), "vm");
+
     // ── Certificates ─────────────────────────────────────────────────────────────
 
     [Fact]
@@ -151,7 +249,9 @@ public sealed class VmTransferTests : IDisposable
 
     private sealed class FakeHost(string state) : IVmTransferHost
     {
-        public bool Exported { get; private set; }
+        public string? ExportedInto { get; private set; }
+        public bool Exported => ExportedInto is not null;
+        public Exception? Failure { get; init; }
 
         public VmTransferFacts Read(string vmId) => new(vmId, "Machine", state, HasVirtualTpm: false);
 
@@ -162,8 +262,9 @@ public sealed class VmTransferTests : IDisposable
 
         public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
         {
-            Exported = true;
-            return null;
+            ExportedInto = folder;
+            WriteVm(folder);
+            return Failure is null ? null : throw Failure;
         }
 
         public bool VmExists(string vmId) => false;

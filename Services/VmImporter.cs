@@ -47,7 +47,10 @@ public sealed class VmImporter(IVmTransferHost host, GuardianCertificates certif
             Directory.CreateDirectory(folder);
             try
             {
-                FolderCopy.Copy(ExportedFiles.Locate(request.Folder), folder, progress, ct);
+                var root = ExportedFiles.Locate(request.Folder);
+                // The certificates open every VM of the old PC, so they are not spread to the VM's folder.
+                FolderCopy.Copy(root, folder,
+                    [Path.Combine(root, VmExportManifest.FileName), .. GuardianCertificates.FilesIn(root)], progress, ct);
                 vm = host.Register(folder, request.CopyName, ct);
             }
             catch
@@ -67,6 +70,21 @@ public static class ExportedFiles
     public const string Definitions = "Virtual Machines";
     public const string Disks       = "Virtual Hard Disks";
     public const string Checkpoints = "Snapshots";
+
+    /// <summary>The folder with the manifest: the one chosen, or the only one directly inside it.</summary>
+    /// <exception cref="VmTransferException">There is none, or more than one.</exception>
+    public static string FindExport(string chosen)
+    {
+        static bool IsExport(string folder) => File.Exists(Path.Combine(folder, VmExportManifest.FileName));
+
+        if (IsExport(chosen)) return chosen;
+        return Directory.GetDirectories(chosen).Where(IsExport).Take(2).ToList() switch
+        {
+            [var only] => only,
+            [] => throw new VmTransferException($"No export was found there. Choose the folder that holds {VmExportManifest.FileName}."),
+            _ => throw new VmTransferException("There are several exports there. Choose the folder named after one VM."),
+        };
+    }
 
     /// <summary>The folder that holds "Virtual Machines": the one given, or one directly inside it.</summary>
     /// <exception cref="VmTransferException">There is none.</exception>
