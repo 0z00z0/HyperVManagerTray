@@ -36,9 +36,10 @@ public static class VmTransferRules
     public static string Bullets(params IEnumerable<string> lines) => string.Join('\n', lines.Select(line => "• " + line));
 
     public static readonly string AdvancedText = Bullets(
-        "Moves a VM to another PC or to a Proxmox server.",
         "Lists every VM on this PC, managed or not.",
-        "A VM must be shut down or saved before Export, and shut down before Export to Proxmox. The app never stops a VM.");
+        "Export moves a VM to another PC, and Export to Proxmox to a Proxmox server.",
+        "Files shows where a VM is kept and moves it on this PC.",
+        "A VM must be shut down or saved before Export, and shut down before Export to Proxmox. The app never stops a VM without asking.");
 
     public static readonly string DestinationText = Bullets(
         "Used by Export and Export to Proxmox. Each VM gets its own folder there.",

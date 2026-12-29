@@ -5,11 +5,11 @@ using HyperVManagerTray.Services;
 
 namespace HyperVManagerTray.UI;
 
-/// <summary>Runs one VM export or import at a time, off the UI thread, and holds its progress. Owned by
+/// <summary>Runs one VM export, import or change of its files at a time, off the UI thread, and holds its progress. Owned by
 /// <see cref="TrayMenu"/>, so closing Settings neither stops the work nor loses sight of it.</summary>
 internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, string, bool> notify)
 {
-    private static string Title => $"{AppInfo.Name} — export and import";
+    private static string Title => $"{AppInfo.Name} — virtual machines";
 
     private CancellationTokenSource? _cancel;
 
@@ -30,6 +30,8 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
 
     public VmImporter Importer { get; } = new(new HyperVTransferHost(UiActivityLog.Logger),
         new GuardianCertificates(UiActivityLog.Logger), UiActivityLog.Logger);
+
+    public VmFilesHost Files { get; } = new(UiActivityLog.Logger);
 
     /// <summary>Runs <paramref name="work"/> and reports how it ended. Call on the UI thread. Never throws.</summary>
     /// <param name="cancelled">The sentence for a cancel; null when the work cannot be cancelled.</param>

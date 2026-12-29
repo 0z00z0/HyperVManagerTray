@@ -1204,35 +1204,24 @@ public sealed class VmService : IDisposable
         // Graceful guest shutdown via the shutdown integration component (no WMI job; the guest
         // shuts down asynchronously, and the state watcher flips the card to Off).
         var guid = vm["Name"] as string ?? "";
-        using var s = new ManagementObjectSearcher(scope, new ObjectQuery(
-            $"SELECT * FROM Msvm_ShutdownComponent WHERE SystemName='{guid}'"), WmiLimits.Enumeration());
-        ManagementObject? sc = s.Get().Cast<ManagementObject>().FirstOrDefault();
-        if (sc is null)
+        if (HyperVWmi.RequestGuestShutdown(scope, guid) is not { } ret)
         {
             _powerLog.LogWarning("FAILED Shutdown '{Vm}' (origin={Origin}): integration services not available", vmName, origin);
             EmitFailure(target, VmOpKind.Shutdown, VmFailureText.NoShutdownSupport());
             return;
         }
-        using (sc)
-        using (var inP = sc.GetMethodParameters("InitiateShutdown"))
+        if (ret is 0 or 4096)
         {
-            inP["Force"]  = false;
-            inP["Reason"] = "Requested from Hyper-V Manager Tray";
-            using var outP = sc.InvokeMethod("InitiateShutdown", inP, WmiLimits.Method());
-            uint ret = Convert.ToUInt32(outP["ReturnValue"]);
-            if (ret is 0 or 4096)
-            {
-                // Graceful shutdown has no WMI job to track: the guest powers off asynchronously and
-                // the state watcher flips the card to Off, so this "initiated" line is the outcome.
-                _powerLog.LogInformation("Shutdown '{Vm}' (origin={Origin}): initiated — guest shutting down", vmName, origin);
-                Emit(target, VmOpKind.Shutdown, VmOpPhase.Running, null, null);
-            }
-            else
-            {
-                _powerLog.LogWarning("FAILED Shutdown '{Vm}' (origin={Origin}): InitiateShutdown returned {Ret} (0x{Hex:X})",
-                    vmName, origin, ret, ret);
-                EmitFailure(target, VmOpKind.Shutdown, VmFailureText.ForShutdownRefusal(ret));
-            }
+            // Graceful shutdown has no WMI job to track: the guest powers off asynchronously and
+            // the state watcher flips the card to Off, so this "initiated" line is the outcome.
+            _powerLog.LogInformation("Shutdown '{Vm}' (origin={Origin}): initiated — guest shutting down", vmName, origin);
+            Emit(target, VmOpKind.Shutdown, VmOpPhase.Running, null, null);
+        }
+        else
+        {
+            _powerLog.LogWarning("FAILED Shutdown '{Vm}' (origin={Origin}): InitiateShutdown returned {Ret} (0x{Hex:X})",
+                vmName, origin, ret, ret);
+            EmitFailure(target, VmOpKind.Shutdown, VmFailureText.ForShutdownRefusal(ret));
         }
     }
 

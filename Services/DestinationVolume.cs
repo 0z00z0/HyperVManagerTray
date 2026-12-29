@@ -34,6 +34,14 @@ internal static class DestinationVolume
         }
     }
 
+    /// <summary>Free space on the volume that holds <paramref name="path"/>, which need not exist; null when unread.</summary>
+    public static long? FreeBytes(string path)
+    {
+        var root = new StringBuilder(path.Length + 260);
+        return GetVolumePathNameW(path, root, root.Capacity) && GetDiskFreeSpaceExW(root.ToString(), out _, out _, out var free)
+            ? free : null;
+    }
+
     private static int? BusType(string volumeName)
     {
         var scope = new ManagementScope(Namespace, new ConnectionOptions());
@@ -63,6 +71,10 @@ internal static class DestinationVolume
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetVolumeNameForVolumeMountPointW(string mountPoint, StringBuilder volumeName, int length);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetDiskFreeSpaceExW(string folder, out long available, out long total, out long free);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern uint GetDriveTypeW(string root);

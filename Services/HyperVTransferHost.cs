@@ -1,6 +1,7 @@
 using System.Management;
 using Microsoft.Extensions.Logging;
 using HyperVManagerTray.Helpers;
+using static HyperVManagerTray.Services.HyperVWmi;
 
 namespace HyperVManagerTray.Services;
 
@@ -8,8 +9,6 @@ namespace HyperVManagerTray.Services;
 /// is a planned VM first, which cannot start: it is corrected for this PC, then made real or removed.</summary>
 public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
 {
-    private const string Component = "Msvm_VirtualSystemSettingDataComponent";
-
     // What a network card that has never been given an address holds; Hyper-V assigns one at first start.
     private const string NoMacAddress = "000000000000";
 
@@ -60,7 +59,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
     {
         foreach (var drive in Related(settings, "Msvm_ResourceAllocationSettingData", Component))
             using (drive)
-                if ((drive["ResourceSubType"] as string ?? "").Contains("Physical Disk Drive", StringComparison.OrdinalIgnoreCase))
+                if (IsPhysicalDisk(drive))
                     throw new VmTransferException($"{vmName} uses a physical disk directly. Only virtual hard disks can be exported.");
 
         var disks = new List<(string Path, bool Scsi, string Controller, int Slot)>();
@@ -80,16 +79,7 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
 
     private static void RefuseDifferencing(ManagementScope scope, string file)
     {
-        const string differencing = "4";
-        using var service    = Query(scope, "SELECT * FROM Msvm_ImageManagementService").First();
-        using var parameters = service.GetMethodParameters("GetVirtualHardDiskSettingData");
-        parameters["Path"] = file;
-        using var result = service.InvokeMethod("GetVirtualHardDiskSettingData", parameters, WmiLimits.Method());
-        Finish(scope, result, progress: null, CancellationToken.None);
-
-        var type = System.Xml.Linq.XDocument.Parse((string)result["SettingData"]).Descendants("PROPERTY")
-            .FirstOrDefault(p => (string?)p.Attribute("NAME") == "Type")?.Value.Trim();
-        if (type == differencing)
+        if (ReadDisk(scope, file).Type == DiskDetails.Differencing)
             throw new VmTransferException($"The disk {Path.GetFileName(file)} depends on another disk file, so it is not complete on its own. Merge it in Hyper-V Manager first.");
     }
 
@@ -101,10 +91,8 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
 
     public string DefaultVmFolder()
     {
-        foreach (var settings in Query(Connect(), "SELECT DefaultExternalDataRoot FROM Msvm_VirtualSystemManagementServiceSettingData"))
-            using (settings)
-                if (settings["DefaultExternalDataRoot"] is string { Length: > 0 } root) return root;
-        throw new VmTransferException("Hyper-V did not say where it keeps new VMs, so nothing was imported.");
+        return HyperVWmi.DefaultVmFolder(Connect())
+            ?? throw new VmTransferException("Hyper-V did not say where it keeps new VMs, so nothing was imported.");
     }
 
     public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
@@ -213,9 +201,6 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
             }
     }
 
-    internal static bool IsHardDisk(ManagementBaseObject storage) =>
-        (storage["ResourceSubType"] as string ?? "").Contains("Virtual Hard Disk", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>Unplugs each network card from a switch this PC lacks; Hyper-V refuses the VM otherwise.</summary>
     private static void DropUnknownSwitches(ManagementScope scope, ManagementObject settings, List<string> notes)
     {
@@ -244,91 +229,5 @@ public sealed class HyperVTransferHost(ILogger log) : IVmTransferHost
                     card["Address"]          = NoMacAddress;
                     Run(scope, "ModifyResourceSettings", p => p["ResourceSettings"] = new[] { card.GetText(TextFormat.WmiDtd20) });
                 }
-    }
-
-    // ── WMI plumbing ─────────────────────────────────────────────────────────────
-
-    private static ManagementScope Connect()
-    {
-        var scope = new ManagementScope(@"root\virtualization\v2", new ConnectionOptions { EnablePrivileges = true });
-        WmiLimits.ConnectBounded(scope);
-        return scope;
-    }
-
-    private static IEnumerable<ManagementObject> Query(ManagementScope scope, string wql)
-    {
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery(wql), WmiLimits.Enumeration());
-        using var results  = searcher.Get();
-        foreach (ManagementObject o in results) yield return o;
-    }
-
-    private static List<ManagementObject> Related(ManagementObject from, string kind, string? association = null)
-    {
-        using var results = from.GetRelated(kind, association, null, null, null, null, false, null);
-        return [.. results.Cast<ManagementObject>()];
-    }
-
-    private static ManagementObject SettingsOf(ManagementObject vm) =>
-        Related(vm, "Msvm_VirtualSystemSettingData", "Msvm_SettingsDefineState").FirstOrDefault()
-            ?? throw new VmTransferException("Hyper-V did not return the VM's settings.");
-
-    private static ManagementObject? FindVm(ManagementScope scope, string vmId) =>
-        Guid.TryParse(HostIdentity.Bare(vmId), out var id)
-            ? Query(scope, $"SELECT * FROM Msvm_ComputerSystem WHERE Caption='Virtual Machine' AND Name='{id.ToString("D").ToUpperInvariant()}'").FirstOrDefault()
-            : null;
-
-    private static ManagementObject Get(ManagementScope scope, string path) =>
-        new(scope, new ManagementPath(path), WmiLimits.Get());
-
-    private static ManagementBaseObject Invoke(ManagementScope scope, string method, Action<ManagementBaseObject> set)
-    {
-        using var service    = Query(scope, "SELECT * FROM Msvm_VirtualSystemManagementService").First();
-        using var parameters = service.GetMethodParameters(method);
-        set(parameters);
-        return service.InvokeMethod(method, parameters, WmiLimits.Method());
-    }
-
-    private static void Run(ManagementScope scope, string method, Action<ManagementBaseObject> set)
-    {
-        using var result = Invoke(scope, method, set);
-        Finish(scope, result, progress: null, CancellationToken.None);
-    }
-
-    /// <summary>Waits for the job behind <paramref name="result"/>, however long it takes. A cancel asks
-    /// Hyper-V to end the job and still waits for it, so nothing is being written once this returns.</summary>
-    /// <returns>Hyper-V's warning when it finished with one, else null.</returns>
-    private static string? Finish(ManagementScope scope, ManagementBaseObject result, IProgress<int>? progress, CancellationToken ct)
-    {
-        const uint started = 4096;
-        uint code = Convert.ToUInt32(result["ReturnValue"]);
-        if (code == 0) return null;
-        if (code != started) throw new VmTransferException($"Hyper-V refused the request (code {code}).");
-
-        using var job = Get(scope, (string)result["Job"]);
-        bool cancelSent = false;
-        while (true)
-        {
-            job.Get();
-            switch (Convert.ToUInt16(job["JobState"]))
-            {
-                case 7:                      // Completed
-                    return null;
-                case 32768:                  // Completed with warnings
-                    return job["ErrorDescription"] as string is { Length: > 0 } warning ? warning : "no reason given";
-                case 8 or 9 or 10:           // Terminated, killed, exception
-                    ct.ThrowIfCancellationRequested();
-                    throw new VmTransferException(job["ErrorDescription"] as string is { Length: > 0 } why
-                        ? $"Hyper-V reported: {why}" : "Hyper-V stopped the operation without giving a reason.");
-            }
-            progress?.Report(Math.Min(100, (int)Convert.ToUInt16(job["PercentComplete"])));
-            if (ct.IsCancellationRequested && !cancelSent)
-            {
-                cancelSent = true;
-                using var request = job.GetMethodParameters("RequestStateChange");
-                request["RequestedState"] = (ushort)4;   // Terminate
-                using var _ = job.InvokeMethod("RequestStateChange", request, WmiLimits.Method());
-            }
-            Thread.Sleep(500);
-        }
     }
 }

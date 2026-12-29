@@ -7,7 +7,7 @@ using HyperVManagerTray.Services;
 
 namespace HyperVManagerTray.UI;
 
-/// <summary>Settings → Managed VMs → Advanced: export and import of every VM on the host.</summary>
+/// <summary>Settings → Managed VMs → Advanced: export, import and files of every VM on the host.</summary>
 internal sealed partial class SettingsWindow
 {
     private readonly VmTransferActions _transfers;
@@ -73,6 +73,10 @@ internal sealed partial class SettingsWindow
                 proxmox.Click += (_, _) => _ = GuardedAsync($"export {vm.Name} to Proxmox", () => ExportToProxmoxAsync(vm));
                 strip.Children.Add(proxmox);
                 buttons.Add(proxmox);
+                var files = new Button { Content = "Files…" };
+                files.Click += (_, _) => _ = GuardedAsync($"read the files of {vm.Name}", () => MoveFilesAsync(vm));
+                strip.Children.Add(files);
+                buttons.Add(files);
                 list.Children.Add(SettingRow(labels.GetValueOrDefault(vm.Id) ?? vm.Name, null, strip));
             }
             if (snapshot.HyperV.Vms.Count == 0)
@@ -203,6 +207,28 @@ internal sealed partial class SettingsWindow
             cancelled: $"The export of {hardware.Name} was cancelled. The unfinished files are removed.");
     }
 
+    private async Task MoveFilesAsync(HostVm vm)
+    {
+        var (files, defaultRoot) = await Task.Run(() => (_transfers.Files.Read(vm.Id), _transfers.Files.DefaultFolder()));
+        if (_closed) return;
+        var choice = await VmFilesDialog.ShowAsync(Content.XamlRoot, DialogTheme, files, defaultRoot,
+            root => Task.Run(() => _transfers.Files.Refusal(files, root)),
+            () => PickFolderAsync("Choose where to keep the VM", "Keep it here", FolderDialog.ThisPc,
+                path => ExportDestination.IsShare(path) ? "Choose a folder on a disk in this PC." : DestinationRefusal(path)));
+        if (choice is null || _closed) return;
+
+        if (files.State == "Running")
+        {
+            if (!NativeMethods.Confirm(VmStorageRules.ShutDownPrompt(files.Name), AppInfo.Name)) return;
+            if (await _transfers.RunAsync($"Waiting for {files.Name} to shut down.",
+                (_, ct) => _transfers.Files.ShutDown(vm.Id, ct), name => $"{name} is shut down.",
+                cancelled: $"Nothing was moved. {files.Name} may still shut down.") is null) return;
+        }
+        await _transfers.RunAsync($"Moving the files of {files.Name}.",
+            (progress, ct) => _transfers.Files.Move(vm.Id, choice.Root, choice.MakeDefault, progress, ct),
+            done => done, cancelled: $"The move of {files.Name} was cancelled. Nothing was moved.");
+    }
+
     private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)
     {
         var panel = new StackPanel { Spacing = 12 };
@@ -281,6 +307,8 @@ internal sealed partial class SettingsWindow
 
     // ── Dialogs ──────────────────────────────────────────────────────────────────
 
+    private ElementTheme DialogTheme => (Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
+
     private ContentDialog Dialog(string title, UIElement content, string primary) => new()
     {
         XamlRoot               = Content.XamlRoot,
@@ -290,7 +318,7 @@ internal sealed partial class SettingsWindow
         CloseButtonText        = "Cancel",
         DefaultButton          = ContentDialogButton.Primary,
         IsPrimaryButtonEnabled = false,
-        RequestedTheme         = (Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default,
+        RequestedTheme         = DialogTheme,
     };
 
     private static TextBlock DialogText(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
