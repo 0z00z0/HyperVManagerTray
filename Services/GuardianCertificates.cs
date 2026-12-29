@@ -10,6 +10,9 @@ namespace HyperVManagerTray.Services;
 public sealed record CertificateImport(
     IReadOnlyList<string> Imported, IReadOnlyList<string> AlreadyPresent, IReadOnlyList<string> SameNameOnHost);
 
+/// <param name="Pfx">Encrypted with the export password.</param>
+public sealed record CertificateFile(string Name, string Subject, byte[] Pfx);
+
 /// <summary>Moves the host certificates that open a virtual TPM between PCs as password-protected PFX files.
 /// One already present is never replaced or removed: every VM here with a virtual TPM depends on it.</summary>
 public sealed class GuardianCertificates
@@ -46,10 +49,10 @@ public sealed class GuardianCertificates
 
     public static IReadOnlyList<string> FilesIn(string folder) => Directory.GetFiles(folder, "*.pfx");
 
-    /// <summary>Writes every certificate that can open a virtual TPM on this PC into <paramref name="folder"/>.
+    /// <summary>Every certificate that can open a virtual TPM on this PC, as files not yet written.
     /// Several can share a subject after an earlier import, and which one a VM uses cannot be told, so all go.</summary>
     /// <exception cref="VmTransferException">One is missing, or its private key may not leave this PC.</exception>
-    public void Export(string folder, string password)
+    public IReadOnlyList<CertificateFile> Read(string password)
     {
         X509Certificate2Collection all;
         try
@@ -64,25 +67,27 @@ public sealed class GuardianCertificates
 
         try
         {
-            ExportMatching(all, EncryptionSubject, "Shielded VM Encryption Certificate", folder, password);
-            ExportMatching(all, SigningSubject,    "Shielded VM Signing Certificate",    folder, password);
+            return [.. ReadMatching(all, EncryptionSubject, "Shielded VM Encryption Certificate", password),
+                    .. ReadMatching(all, SigningSubject,    "Shielded VM Signing Certificate",    password)];
         }
         finally { foreach (var c in all) c.Dispose(); }
     }
 
-    private void ExportMatching(X509Certificate2Collection all, string subject, string fileName, string folder, string password)
+    private List<CertificateFile> ReadMatching(X509Certificate2Collection all, string subject, string fileName, string password)
     {
+        var files    = new List<CertificateFile>();
         var matching = all.Where(c => c.Subject.Contains(subject, StringComparison.OrdinalIgnoreCase)).ToList();
         if (matching.Count == 0)
             throw new VmTransferException($"The certificate \"{subject}\" is not on this PC, so the virtual TPM could not be opened elsewhere. Nothing was exported.");
 
         for (int i = 0; i < matching.Count; i++)
         {
-            byte[] pfx;
+            var name = i == 0 ? $"{fileName}.pfx" : $"{fileName} {i + 1}.pfx";
             try
             {
                 if (!matching[i].HasPrivateKey) throw new CryptographicException("No private key.");
-                pfx = matching[i].ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
+                files.Add(new(name, matching[i].Subject,
+                    matching[i].ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password)));
             }
             catch (CryptographicException ex)
             {
@@ -90,12 +95,27 @@ public sealed class GuardianCertificates
                 throw new VmTransferException(
                     $"The private key of \"{subject}\" is missing or marked as not exportable on this PC. Without it the virtual TPM cannot be opened elsewhere. Nothing was exported.", ex);
             }
+        }
+        return files;
+    }
 
-            var name = i == 0 ? $"{fileName}.pfx" : $"{fileName} {i + 1}.pfx";
-            using (var file = new FileStream(Path.Combine(folder, name), FileMode.CreateNew, FileAccess.Write))
-                file.Write(pfx);
-            CryptographicOperations.ZeroMemory(pfx);
-            _log.LogInformation("Certificate export: '{Subject}' written", matching[i].Subject);
+    /// <summary>Writes what <see cref="Read"/> returned into <paramref name="folder"/>. Never overwrites a file.</summary>
+    /// <exception cref="VmTransferException">A file could not be written.</exception>
+    public void Write(string folder, IReadOnlyList<CertificateFile> files)
+    {
+        try
+        {
+            foreach (var (name, subject, pfx) in files)
+            {
+                using (var file = new FileStream(Path.Combine(folder, name), FileMode.CreateNew, FileAccess.Write))
+                    file.Write(pfx);
+                _log.LogInformation("Certificate export: '{Subject}' written", subject);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new VmTransferException("The certificates that open the virtual TPM could not be saved with the VM. "
+                + $"The export cannot be used without them, so it is not kept. {ex.Message}", ex);
         }
     }
 

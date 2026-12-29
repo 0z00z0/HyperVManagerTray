@@ -119,6 +119,51 @@ public sealed class VmTransferTests : IDisposable
         Assert.Equal([other], Directory.GetFileSystemEntries(_folder));
     }
 
+    [Fact]
+    public void Hyper_v_gets_an_empty_folder_and_the_certificates_come_after()
+    {
+        _store.Add(GuardianCertificates.EncryptionSubject);
+        _store.Add(GuardianCertificates.SigningSubject);
+        string[]? atStart = null;
+        var host = new FakeHost("Off") { HasVirtualTpm = true, OnExport = f => atStart = Directory.GetFileSystemEntries(f) };
+
+        var export = Exporter(host).Export("id", _folder, Password, Ignore, default);
+
+        Assert.Empty(atStart!);
+        Assert.Equal(2, Certificates().Import(export.Folder, Password).AlreadyPresent.Count);
+        Assert.True(VmExportManifest.ReadFrom(export.Folder).HasVirtualTpm);
+    }
+
+    [Fact]
+    public void An_export_whose_certificates_cannot_be_written_is_removed_and_says_why()
+    {
+        _store.Add(GuardianCertificates.EncryptionSubject);
+        _store.Add(GuardianCertificates.SigningSubject);
+        // A folder in the place of the second file, so the first is already written.
+        var host = new FakeHost("Off")
+        {
+            HasVirtualTpm = true,
+            OnExport = f => Directory.CreateDirectory(Path.Combine(f, "Shielded VM Signing Certificate.pfx")),
+        };
+
+        var refusal = Assert.Throws<VmTransferException>(() => Exporter(host).Export("id", _folder, Password, Ignore, default));
+
+        Assert.Contains("cannot be used without them", refusal.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(_folder));
+    }
+
+    [Fact]
+    public void A_missing_certificate_stops_the_export_before_hyper_v_starts()
+    {
+        _store.Add(GuardianCertificates.EncryptionSubject);
+        var host = new FakeHost("Off") { HasVirtualTpm = true };
+
+        Assert.Throws<VmTransferException>(() => Exporter(host).Export("id", _folder, Password, Ignore, default));
+
+        Assert.False(host.Exported);
+        Assert.Empty(Directory.GetFileSystemEntries(_folder));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -153,7 +198,7 @@ public sealed class VmTransferTests : IDisposable
         _store.Add(GuardianCertificates.EncryptionSubject);
         _store.Add(GuardianCertificates.SigningSubject);
         var (export, _) = MakeExport("Machine", doubled);
-        Certificates().Export(export, Password);
+        WriteCertificates(Certificates(), export);
         using var into = new TestFolder(_folder, "into");
 
         new VmImporter(new FakeHost("Off"), Certificates(), _log)
@@ -183,7 +228,7 @@ public sealed class VmTransferTests : IDisposable
     {
         _store.Add(GuardianCertificates.EncryptionSubject);
         _store.Add(GuardianCertificates.SigningSubject);
-        Certificates().Export(_folder, Password);
+        WriteCertificates(Certificates(), _folder);
         var before = _store.KeysByThumbprint();
 
         var result = Certificates().Import(_folder, Password);
@@ -200,7 +245,7 @@ public sealed class VmTransferTests : IDisposable
         using var other = new TestStore();
         other.Add(GuardianCertificates.EncryptionSubject);
         other.Add(GuardianCertificates.SigningSubject);
-        Certificates(other).Export(_folder, Password);
+        WriteCertificates(Certificates(other), _folder);
         _store.Add(GuardianCertificates.EncryptionSubject);
         var before = _store.KeysByThumbprint();
 
@@ -219,7 +264,7 @@ public sealed class VmTransferTests : IDisposable
         using var newPc = new TestStore();
         _store.Add(GuardianCertificates.EncryptionSubject);
         _store.Add(GuardianCertificates.SigningSubject);
-        Certificates().Export(_folder, Password);
+        WriteCertificates(Certificates(), _folder);
 
         var refusal = Assert.Throws<VmTransferException>(() => Certificates(newPc).Import(_folder, wrong));
         Assert.Empty(newPc.KeysByThumbprint());
@@ -229,7 +274,7 @@ public sealed class VmTransferTests : IDisposable
         // Hyper-V has to be able to use the key, and the VM has to be able to move on from this PC.
         Assert.All(newPc.Providers(), p => Assert.Equal(CngProvider.MicrosoftSoftwareKeyStorageProvider.Provider, p));
         using var third = new TestFolder(_folder, "again");
-        Certificates(newPc).Export(third.Path, Password);
+        WriteCertificates(Certificates(newPc), third.Path);
 
         Assert.NotEmpty(_log);
         var text = string.Join("\n", [.. _log, refusal.ToString()]);
@@ -245,6 +290,9 @@ public sealed class VmTransferTests : IDisposable
     private GuardianCertificates Certificates(TestStore? store = null) =>
         new((store ?? _store).Open, X509KeyStorageFlags.UserKeySet, _log);
 
+    private static void WriteCertificates(GuardianCertificates certificates, string folder) =>
+        certificates.Write(folder, certificates.Read(Password));
+
     private VmExporter Exporter(IVmTransferHost host) => new(host, Certificates(), _log);
 
     private sealed class FakeHost(string state) : IVmTransferHost
@@ -252,8 +300,10 @@ public sealed class VmTransferTests : IDisposable
         public string? ExportedInto { get; private set; }
         public bool Exported => ExportedInto is not null;
         public Exception? Failure { get; init; }
+        public bool HasVirtualTpm { get; init; }
+        public Action<string>? OnExport { get; init; }
 
-        public VmTransferFacts Read(string vmId) => new(vmId, "Machine", state, HasVirtualTpm: false);
+        public VmTransferFacts Read(string vmId) => new(vmId, "Machine", state, HasVirtualTpm);
 
         public VmHardware ReadHardware(string vmId) => throw new NotSupportedException();
 
@@ -263,6 +313,7 @@ public sealed class VmTransferTests : IDisposable
         public string? ExportVm(string vmId, string folder, IProgress<int> progress, CancellationToken ct)
         {
             ExportedInto = folder;
+            OnExport?.Invoke(folder);
             WriteVm(folder);
             return Failure is null ? null : throw Failure;
         }

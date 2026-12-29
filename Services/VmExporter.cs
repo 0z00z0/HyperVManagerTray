@@ -54,12 +54,14 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
         if (Path.Exists(folder))
             throw new VmTransferException($"{folder} already exists. Choose another destination, or move that folder first. Nothing is overwritten.");
 
+        // Read first, so a missing certificate stops the export before hours of copying.
+        var certificateFiles = vm.HasVirtualTpm ? certificates.Read(password!) : [];
+
         log.LogInformation("Export: '{Vm}' ({Id}) started", vm.Name, vm.Id);
         Directory.CreateDirectory(folder);
         string? warning;
         try
         {
-            if (vm.HasVirtualTpm) certificates.Export(folder, password!);
             using var perDisk = new ExportFolderProgress(FilesOf(vm), folder, progress);
             try { warning = host.ExportVm(vm.Id, folder, perDisk, ct); }
             catch (VmTransferException ex)
@@ -69,6 +71,7 @@ public sealed class VmExporter(IVmTransferHost host, GuardianCertificates certif
                 throw new VmTransferException(refusal, ex);
             }
             ct.ThrowIfCancellationRequested();
+            certificates.Write(folder, certificateFiles);   // only now: Hyper-V gets an empty folder
             new VmExportManifest(vm.Id, vm.Name, vm.HasVirtualTpm, DateTimeOffset.Now).WriteTo(folder);
         }
         catch
