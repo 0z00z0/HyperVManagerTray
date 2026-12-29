@@ -88,7 +88,7 @@ jobs:
       - name: Install Inno Setup 7
         shell: pwsh
         run: |
-          $innoVersion = '7.1.0'
+          $innoVersion = '7.1.1'
           $tag = "is-$($innoVersion -replace '\.', '_')"
           $url = "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$innoVersion-x64.exe"
           $exe = Join-Path $env:RUNNER_TEMP 'innosetup-setup.exe'
