@@ -40,6 +40,9 @@ internal sealed partial class VmExportDialog : Window
         {
             var card = SettingsStyle.Card(option);
             card.Padding = new Thickness(0);
+            // The card is larger than the button inside it, whose margin and padding are no part of the button.
+            var choice = option;
+            card.Tapped += (_, _) => choice.IsChecked = true;
             Grid.SetColumn(card, platforms.ColumnDefinitions.Count);
             platforms.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             platforms.Children.Add(card);
