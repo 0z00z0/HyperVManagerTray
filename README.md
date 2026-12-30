@@ -237,7 +237,7 @@ On the new PC:
 **Clone empty…** creates a new VM with the same settings as one that is shut down. The window asks for a name and a folder, and lists what is copied and what is left out. The original is only read, and the new VM is not started.
 
 - Each disk is created empty as a new VHDX file of the same size and type, on the same controller and slot. A disk with checkpoints, or one that depends on another disk, becomes one independent disk. Where a file name contains the name of the original VM, the new file has the new name instead.
-- The new VM has its own ID, serial numbers and MAC addresses, and no checkpoints. A virtual TPM can keep the identity of the original.
+- The new VM has its own ID, serial numbers and MAC addresses, and no checkpoints. A virtual TPM keeps the identity of the original, and the certificates of the original on this PC open it. Exporting the clone to another PC takes those certificates along.
 - Left out: devices assigned directly to the VM and virtual Fibre Channel adapters.
 - Refused: a VM that is not shut down, a physical disk, a shared disk, a persistent memory disk, a disk file that cannot be read, a shielded VM and a VM with guest state isolation.
 - The files are kept in a new folder named after the VM. A failure or a cancel removes what was created.

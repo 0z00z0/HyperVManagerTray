@@ -10,7 +10,6 @@ internal static class HyperVWmi
 
     private const string ManagementService = "Msvm_VirtualSystemManagementService";
     public  const string ImageService      = "Msvm_ImageManagementService";
-    public  const string SecurityService   = "Msvm_SecurityService";
 
     public static bool IsHardDisk(ManagementBaseObject storage) =>
         (storage["ResourceSubType"] as string ?? "").Contains("Virtual Hard Disk", StringComparison.OrdinalIgnoreCase);

@@ -185,6 +185,14 @@ public sealed class VmCloneRulesTests
         ], VmCloneRules.Copied(vm));
     }
 
+    // The clone keeps the original's key protector, so the original's certificates must be what opens it.
+    [Fact]
+    public void The_help_says_the_virtual_tpm_keeps_the_identity_of_the_original()
+    {
+        Assert.Contains("A virtual TPM keeps the identity of the original, and the certificates of the original on this PC open it.",
+            VmCloneRules.HelpText);
+    }
+
     [Fact]
     public void The_summary_says_which_devices_are_left_out()
     {

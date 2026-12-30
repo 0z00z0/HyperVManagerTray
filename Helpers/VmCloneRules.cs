@@ -38,7 +38,7 @@ public static class VmCloneRules
         "Creates a new VM with the same settings as this one.",
         "The disks have the same number, type and size, and are empty.",
         "Checkpoints are not copied.",
-        "A virtual TPM can keep the identity of the original.",
+        "A virtual TPM keeps the identity of the original, and the certificates of the original on this PC open it.",
         "The VM must be shut down, and is not changed.",
         "The new VM is not started.");
 

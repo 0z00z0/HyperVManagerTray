@@ -143,7 +143,7 @@ public sealed partial class HyperVTransferHost
             foreach (var place in new[] { "ConfigurationDataRoot", "GuestStateDataRoot", "SnapshotDataRoot", "SuspendDataRoot", "SwapFileDataRoot" })
                 if (settings[place] is string path && Path.IsPathFullyQualified(path) && VmStorageRules.IsInside(path, definition))
                     throw new VmTransferException("Hyper-V kept files of the new VM in a temporary folder, so the VM was removed again.");
-            if (source.HasVirtualTpm) RenewKeyProtector(scope, settings, notes);
+            // A virtual TPM keeps the copied key protector: its state is encrypted under it, and a new one cannot open that state.
         }
         catch (Exception ex)
         {
@@ -191,45 +191,6 @@ public sealed partial class HyperVTransferHost
             settings["BootSourceOrder"] = order;
             log.LogWarning(ex, "Clone: the boot entries for files could not be removed");
         }
-    }
-
-    /// <summary>Gives the VM's virtual TPM a key protector of its own. The source's works on this PC as well.</summary>
-    private void RenewKeyProtector(ManagementScope scope, ManagementObject settings, List<string> notes)
-    {
-        try
-        {
-            var protector = NewKeyProtector();
-            foreach (var security in Related(settings, "Msvm_SecuritySettingData"))
-                using (security)
-                    Run(scope, "SetKeyProtector", p =>
-                    {
-                        p["KeyProtector"]        = protector;
-                        p["SecuritySettingData"] = security.GetText(TextFormat.WmiDtd20);
-                    }, SecurityService);
-        }
-        catch (Exception ex)
-        {
-            log.LogWarning(ex, "Clone: the virtual TPM did not get a new key protector");
-            notes.Add("Its virtual TPM uses the same key protector as the original.");
-        }
-    }
-
-    /// <summary>A key protector opened by this PC's own certificates, as a new VM with a virtual TPM gets.</summary>
-    private static byte[] NewKeyProtector()
-    {
-        const string method = "NewByGuardians";
-        var scope = new ManagementScope(@"root\Microsoft\Windows\Hgs", new ConnectionOptions { EnablePrivileges = true });
-        WmiLimits.ConnectBounded(scope);
-        using var owner = Query(scope, "SELECT * FROM MSFT_HgsGuardian WHERE Name='UntrustedGuardian'").FirstOrDefault()
-            ?? throw new VmTransferException("This PC has no local guardian.");
-        using var kind       = new ManagementClass(scope, new ManagementPath("MSFT_HgsKeyProtector"), null);
-        using var parameters = kind.GetMethodParameters(method);
-        parameters["Owner"]              = owner;
-        parameters["AllowUntrustedRoot"] = true;   // its certificates are signed by this PC
-        parameters["AllowExpired"]       = true;
-        using var result = kind.InvokeMethod(method, parameters, WmiLimits.Method());
-        return (result["cmdletOutput"] as ManagementBaseObject)?["RawData"] as byte[]
-            ?? throw new VmTransferException("Windows returned no key protector.");
     }
 
     // 26 digits in the groups Hyper-V itself uses.
