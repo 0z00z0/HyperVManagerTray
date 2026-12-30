@@ -549,7 +549,7 @@ public partial class App : Application
         _menu = new TrayMenu(_config!, _monitor!, _hyperV!, _vm!, _startup, _update!, OnExit,
                              (title, message, isError) =>
                                  ShowBalloon(title, message, isError, suppressWhenDashboardVisible: false),
-                             () => _mqtt);
+                             () => _mqtt, _serviceControl!);
         _trayIcon.ContextFlyout     = _menu.Flyout;
         _trayIcon.LeftClickCommand  = new RelayCommand(ToggleDashboard);
         _trayIcon.RightClickCommand = new RelayCommand(OnTrayRightClick);

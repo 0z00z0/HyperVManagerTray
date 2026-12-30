@@ -16,7 +16,7 @@ public enum VmOpKind { Start, Resume, Pause, Save, Shutdown }
 /// <para><see cref="Mqtt"/> is a command from the broker (issue #75), gated through
 /// <c>VmStateUi.AllowedVerbs</c> exactly as the dashboard's own buttons are.</para>
 /// </summary>
-public enum VmOpOrigin { Tray, Dashboard, Auto, Mqtt }
+public enum VmOpOrigin { Tray, Dashboard, Auto, Mqtt, Settings }
 
 /// <summary>Lifecycle phase of a <see cref="VmOpKind"/>.</summary>
 public enum VmOpPhase { Requested, Running, Succeeded, Failed }

@@ -180,8 +180,9 @@ internal sealed partial class SettingsWindow : Window
     public SettingsWindow(ConfigManager config, AppUpdate update,
                           NetworkMonitor monitor, HyperVManager hyperV,
                           Action<string, string, bool> notify, MqttService? mqtt,
-                          VmTransferActions transfers)
+                          VmTransferActions transfers, HyperVServiceControl services)
     {
+        _services      = services;
         _consumerSink  = _sectionConsumers;   // RebuildRuleCards swaps this while it builds
         _config        = config;
         _update        = update;
@@ -237,6 +238,7 @@ internal sealed partial class SettingsWindow : Window
         _managedVms = new ManagedVmActions(config, notify);
 
         _transfers.Changed += OnTransferChanged;
+        _services.Monitor.StateChanged += OnServiceStateChanged;
         Activated += OnActivatedForSummaries;
         Closed += OnClosed;
 
@@ -289,6 +291,7 @@ internal sealed partial class SettingsWindow : Window
         // save below, which has its own early return.
         NetworkChange.NetworkAddressChanged -= _onHostNetworkChanged;
         _transfers.Changed -= OnTransferChanged;   // outlives this window
+        _services.Monitor.StateChanged -= OnServiceStateChanged;
         _certificatePasswords.Clear();
 
         try

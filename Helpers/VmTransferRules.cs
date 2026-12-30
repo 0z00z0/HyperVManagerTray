@@ -1,3 +1,5 @@
+using HyperVManagerTray.Models;
+
 namespace HyperVManagerTray.Helpers;
 
 /// <summary>A refusal or failure of an export or import, worded for the person who asked for it.</summary>
@@ -94,11 +96,29 @@ public static class VmTransferRules
         $"{vmName} is already on this PC and is not changed.",
         "The copy is a separate VM with its own ID and new MAC addresses.");
 
-    /// <summary>Why the list of VMs is empty, or null when it is not.</summary>
-    public static string? EmptyListReason(bool enabled, bool readable, int vms) =>
-        !enabled ? "Hyper-V is not enabled on this PC, so there are no VMs to export. Import offers to enable it."
-        : !readable ? NotAnswering
-        : vms == 0 ? "There are no VMs on this PC." : null;
+    public enum EmptyList { None, HyperVOff, ServiceStopped, ServiceStarting, ServiceStopping, NotAnswering, NoVms }
+
+    /// <summary>Why the list is empty; a service that is not running is the cause, so it comes before the rest.</summary>
+    public static EmptyList EmptyListState(bool enabled, bool readable, int vms, HyperVServiceState vmms) =>
+        vms > 0 ? EmptyList.None
+        : !enabled ? EmptyList.HyperVOff
+        : vmms == HyperVServiceState.Stopped ? EmptyList.ServiceStopped
+        : vmms == HyperVServiceState.Starting ? EmptyList.ServiceStarting
+        : vmms == HyperVServiceState.Stopping ? EmptyList.ServiceStopping
+        : !readable ? EmptyList.NotAnswering
+        : EmptyList.NoVms;
+
+    /// <summary>The words for <paramref name="state"/>, or null for <see cref="EmptyList.None"/>.</summary>
+    public static string? EmptyListText(EmptyList state) => state switch
+    {
+        EmptyList.HyperVOff => "Hyper-V is not enabled on this PC, so there are no VMs to export. Import offers to enable it.",
+        EmptyList.ServiceStopped => "VM management is stopped.",
+        EmptyList.ServiceStarting => "VM management is starting…",
+        EmptyList.ServiceStopping => "VM management is stopping.",
+        EmptyList.NotAnswering => NotAnswering,
+        EmptyList.NoVms => "There are no VMs on this PC.",
+        _ => null,
+    };
 
     public const string NotAnswering =
         "Hyper-V does not answer. If it was just enabled, restart Windows. Otherwise check that the service "

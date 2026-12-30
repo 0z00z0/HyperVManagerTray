@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -14,6 +15,15 @@ internal sealed partial class SettingsWindow
     // Filled from a worker thread.
     private readonly System.Collections.Concurrent.ConcurrentQueue<CompactRun> _compactRuns = new();
     private bool _choosing;   // the export or the Files window is open or on its way
+
+    private readonly HyperVServiceControl _services;
+    // The card explaining an empty VM list, and what that list was read from; null while the list has VMs.
+    private Border?          _emptyCard;
+    private HyperVInventory? _emptyListHost;
+    private Action?          _refreshEmptyList;
+    private bool             _vmmsStarting;
+    private bool             _vmListReloading;
+    private string?          _vmmsStartError;
 
     // Redraws the progress and the buttons. Replaced with the section, so it never touches old controls.
     private Action? _refreshTransfer;
@@ -67,9 +77,19 @@ internal sealed partial class SettingsWindow
         };
         panel.Children.Add(list);
 
+        _refreshEmptyList = () =>
+        {
+            if (_emptyListHost is not { } host) return;
+            if (_emptyCard is not null) list.Children.Remove(_emptyCard);
+            _emptyCard = null;
+            _ = GuardedAsync("read whether Hyper-V is enabled", () => ExplainEmptyListAsync(list, host));
+        };
+
         _consumerSink.Add(snapshot =>
         {
             list.Children.Clear();
+            _emptyCard     = null;
+            _emptyListHost = snapshot.HyperV.Vms.Count == 0 ? snapshot.HyperV : null;
             _summaryPlaces.Clear();
             buttons.RemoveAll(b => b != import);
             var labels = HostIdentity.Labels(snapshot.HyperV.Vms.Select(v => (v.Id, v.Name)));
@@ -184,8 +204,78 @@ internal sealed partial class SettingsWindow
         var enabled = hyperV.Readable || await Task.Run(HyperVFeature.IsEnabled);
         // A newer read may have filled the list meanwhile.
         if (_closed || list.Children.Count > 0) return;
-        if (VmTransferRules.EmptyListReason(enabled, hyperV.Readable, hyperV.Vms.Count) is { } reason)
-            list.Children.Add(SettingsStyle.Card(new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 }));
+        var vmms = _services.Monitor.State(HyperVServiceKind.VirtualMachineManagement);
+        if (_vmmsStarting && vmms == HyperVServiceState.Stopped) vmms = HyperVServiceState.Starting;
+        var state = VmTransferRules.EmptyListState(enabled, hyperV.Readable, hyperV.Vms.Count, vmms);
+        if (VmTransferRules.EmptyListText(state) is not { } text) return;
+
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(SettingsStyle.Small(text));
+        if (state == VmTransferRules.EmptyList.ServiceStopped)
+        {
+            if (_vmmsStartError is { } error)
+            {
+                var failed = SettingsStyle.Small($"VM management could not be started: {error}");
+                failed.Foreground = AppColors.IndicatorRedBrush;
+                body.Children.Add(failed);
+            }
+            var start = SettingsStyle.Action("\uE768", "Start");
+            start.HorizontalAlignment = HorizontalAlignment.Left;
+            start.Click += (_, _) => _ = GuardedAsync("start VM management", StartVmManagementAsync);
+            body.Children.Add(start);
+        }
+        _emptyCard = SettingsStyle.Card(body);
+        list.Children.Add(_emptyCard);
+    }
+
+    /// <summary>Starts VM management the way the dashboard does, and reads the VMs again once it answers.</summary>
+    private async Task StartVmManagementAsync()
+    {
+        if (_vmmsStarting) return;
+        _vmmsStarting   = true;
+        _vmmsStartError = null;
+        _refreshEmptyList?.Invoke();
+        try
+        {
+            UiActivityLog.Logger.LogInformation("Settings: start service 'VM management' from the VM list");
+            _vmmsStartError = await _services.StartAsync(HyperVServiceKind.VirtualMachineManagement, VmOpOrigin.Settings);
+        }
+        finally { _vmmsStarting = false; }
+        if (_closed) return;
+        _refreshEmptyList?.Invoke();
+        if (_vmmsStartError is null) await ReloadVmsWhenReadableAsync();
+    }
+
+    // Raised on a background thread.
+    private void OnServiceStateChanged(HyperVServiceKind kind, HyperVServiceState state)
+    {
+        if (kind != HyperVServiceKind.VirtualMachineManagement) return;
+        _ui.TryEnqueue(() =>
+        {
+            if (_closed) return;
+            _refreshEmptyList?.Invoke();
+            if (state == HyperVServiceState.Running && _emptyListHost is not null)
+                _ = GuardedAsync("read the VMs", ReloadVmsWhenReadableAsync);
+        });
+    }
+
+    private async Task ReloadVmsWhenReadableAsync()
+    {
+        if (_vmListReloading) return;
+        _vmListReloading = true;
+        try
+        {
+            // vmms reports running a little before its WMI provider answers.
+            for (var tries = 0; tries < 30 && !_closed; tries++)
+            {
+                if (await Task.Run(() => HostInventory.ReadHyperV().Readable)) break;
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
+            if (_closed) return;
+            _hostReads.Invalidate();
+            LoadHostInventoryAsync();
+        }
+        finally { _vmListReloading = false; }
     }
 
     /// <summary>Runs a click's work with the reporting every other button here has.</summary>

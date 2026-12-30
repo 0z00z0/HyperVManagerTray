@@ -39,6 +39,7 @@ namespace HyperVManagerTray.UI;
 internal sealed class TrayMenu
 {
     private readonly ConfigManager  _config;
+    private readonly HyperVServiceControl _services;   // handed to Settings, which starts VM management from its VM list
     private readonly VmService      _vm;       // VM discovery (WMI) — feeds the Manage VMs list
     private readonly StartupManager _startup;
     private readonly AppUpdate      _update;
@@ -80,8 +81,9 @@ internal sealed class TrayMenu
     public TrayMenu(ConfigManager config, NetworkMonitor monitor, HyperVManager hyperV, VmService vm,
                     StartupManager startup, AppUpdate update,
                     Action onExit, Action<string, string, bool> notify,
-                    Func<MqttService?> mqtt)
+                    Func<MqttService?> mqtt, HyperVServiceControl services)
     {
+        _services      = services;
         _config        = config;
         _monitor       = monitor;
         _hyperV        = hyperV;
@@ -370,7 +372,7 @@ internal sealed class TrayMenu
 
             UiActivityLog.Logger.LogInformation("Window: Settings opened");
             _settingsWindow = new SettingsWindow(_config, _update, _monitor, _hyperV,
-                                                 _notify, _mqtt(), _transfers);
+                                                 _notify, _mqtt(), _transfers, _services);
             _settingsWindow.Closed += (_, _) =>
             {
                 UiActivityLog.Logger.LogInformation("Window: Settings closed");
