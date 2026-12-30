@@ -99,6 +99,13 @@ internal static class DialogFrame
         close.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>Puts the cursor in the box with its text selected, so typing replaces it. Call after <see cref="Show"/>.</summary>
+    public static void StartIn(TextBox box)
+    {
+        box.Focus(FocusState.Programmatic);
+        box.SelectAll();
+    }
+
     public static nint Handle(Window window) => Microsoft.UI.Win32Interop.GetWindowFromWindowId(window.AppWindow.Id);
 
     /// <summary>Sizes the window to its content and centres it on its owner.</summary>

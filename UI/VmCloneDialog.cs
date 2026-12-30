@@ -103,6 +103,7 @@ internal sealed partial class VmCloneDialog : Window
             check++;
             _result.TrySetResult(null);
         });
+        DialogFrame.StartIn(name);
         _ = CheckAsync(typing: true);
     }
 

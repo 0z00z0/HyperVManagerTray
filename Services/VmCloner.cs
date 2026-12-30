@@ -40,7 +40,7 @@ public sealed class VmCloner(HyperVTransferHost host, VmSummaryReader summaries,
 
         var folder     = VmTransferRules.UnusedFolder(root, name);
         var definition = Path.Combine(folder, TemporaryFolder);
-        var disks      = VmCloneRules.NewDisks(source, Path.Combine(folder, ExportedFiles.Disks));
+        var disks      = VmCloneRules.NewDisks(source, Path.Combine(folder, ExportedFiles.Disks), name);
 
         log.LogInformation("Clone: '{Vm}' ({Id}) as '{Name}' started", source.Name, source.Id, name);
         ImportedVm vm;

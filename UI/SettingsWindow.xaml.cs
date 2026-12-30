@@ -179,12 +179,14 @@ internal sealed partial class SettingsWindow : Window
     /// single explanatory card instead of the panel: a settings category that silently disappears is
     /// harder to explain than one that says why it is empty.
     /// </param>
+    /// <param name="refreshVms">Reads the VMs again for the tray and the dashboard.</param>
     public SettingsWindow(ConfigManager config, AppUpdate update,
                           NetworkMonitor monitor, HyperVManager hyperV,
                           Action<string, string, bool> notify, MqttService? mqtt,
-                          VmTransferActions transfers, HyperVServiceControl services)
+                          VmTransferActions transfers, HyperVServiceControl services, Func<Task> refreshVms)
     {
         _services      = services;
+        _refreshVms    = refreshVms;
         _consumerSink  = _sectionConsumers;   // RebuildRuleCards swaps this while it builds
         _config        = config;
         _update        = update;
@@ -714,9 +716,10 @@ internal sealed partial class SettingsWindow : Window
     private UIElement BuildVmSection()
     {
         var panel = new StackPanel { Spacing = 10 };
+        _managedRenames.Clear();
         if (BuildAttention() is { } attention) panel.Children.Add(SettingsStyle.Card(attention));
 
-        var vms = _config.Current.VirtualMachines;
+        var vms =_config.Current.VirtualMachines;
         if (vms.Count == 0)
         {
             // Issue #47's acceptance: this no longer sends the user to the tray as the ONLY route — the
@@ -856,9 +859,14 @@ internal sealed partial class SettingsWindow : Window
             }
         }
 
-        content.Children.Add(SettingsStyle.Title("\uE7F4", identified ? vmName : $"{vm.Name} (not identified on this host)", stopBtn));
-
-        if (!identified) return SettingsStyle.Card(content);
+        if (!identified)
+        {
+            content.Children.Add(SettingsStyle.Title("\uE7F4", $"{vm.Name} (not identified on this host)", stopBtn));
+            return SettingsStyle.Card(content);
+        }
+        var rename = RenameButton(vm.Id, vmName);
+        _managedRenames.Add(rename);
+        content.Children.Add(SettingsStyle.Title("\uE7F4", vmName, NameLineEnd(rename, stopBtn)));
         content.Children.Add(SettingsStyle.Divider());
 
         // ── Network adapter (issue #41) ──

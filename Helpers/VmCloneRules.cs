@@ -105,7 +105,8 @@ public static class VmCloneRules
 
     /// <summary>The empty disks to create in <paramref name="folder"/>: one for each disk of the source, with a file
     /// name of its own.</summary>
-    public static IReadOnlyList<NewDisk> NewDisks(CloneSource vm, string folder)
+    /// <param name="newVmName">Takes the place of the source's name in the file names; null keeps them.</param>
+    public static IReadOnlyList<NewDisk> NewDisks(CloneSource vm, string folder, string? newVmName = null)
     {
         var used  = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var disks = new List<NewDisk>();
@@ -115,6 +116,7 @@ public static class VmCloneRules
             // A checkpoint file is named after the disk it started from.
             var named = disk.Chain.Select(c => c.Path).FirstOrDefault(p => !IsCheckpointFile(p)) ?? disk.Path;
             var stem  = Path.GetFileNameWithoutExtension(named);
+            if (newVmName is not null) stem = VmRenameRules.WithNewName(stem, vm.Name, newVmName);
             var name  = stem;
             for (int n = 2; !used.Add(name); n++) name = $"{stem} ({n})";
             disks.Add(new NewDisk(disk.Place, disk.Path, Path.Combine(folder, name + ".vhdx"),

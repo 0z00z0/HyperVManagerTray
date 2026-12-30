@@ -43,6 +43,8 @@ internal sealed class VmTransferActions(DispatcherQueue ui, Action<string, strin
 
     public VmDiskCompactor Compactor { get; } = new(UiActivityLog.Logger);
 
+    public VmRenamer Renamer { get; } = new(UiActivityLog.Logger);
+
     public VmCloner Cloner { get; } = new(new HyperVTransferHost(UiActivityLog.Logger),
         new VmSummaryReader(UiActivityLog.Logger), UiActivityLog.Logger);
 

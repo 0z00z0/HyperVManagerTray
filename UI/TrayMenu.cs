@@ -372,7 +372,7 @@ internal sealed class TrayMenu
 
             UiActivityLog.Logger.LogInformation("Window: Settings opened");
             _settingsWindow = new SettingsWindow(_config, _update, _monitor, _hyperV,
-                                                 _notify, _mqtt(), _transfers, _services);
+                                                 _notify, _mqtt(), _transfers, _services, _vm.RefreshOnceAsync);
             _settingsWindow.Closed += (_, _) =>
             {
                 UiActivityLog.Logger.LogInformation("Window: Settings closed");

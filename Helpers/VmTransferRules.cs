@@ -52,6 +52,7 @@ public static class VmTransferRules
         "Files shows where a VM is kept and moves it on this PC.",
         "Compact shrinks the disk files of a VM.",
         "Clone empty creates a VM with the same hardware and empty disks.",
+        "Rename changes the name of a VM in any state.",
         "Export and Clone empty need the VM shut down, not saved.",
         "The app never stops a VM without asking.");
 

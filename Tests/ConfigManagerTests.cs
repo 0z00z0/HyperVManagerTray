@@ -1143,7 +1143,6 @@ public class ConfigManagerTests : IDisposable
             // ── VirtualMachines: ApplyAsync binds vm.NicName; ScheduleDisconnectActions can stop the VM ──
             { "VM added",          Base(), With(c => c.VirtualMachines.Add(new VmTarget { Id = "Build", Name = "Build", NicName = "Network Adapter" })) },
             { "VM removed",        Base(), With(c => c.VirtualMachines.Clear()) },
-            { "VM name",           Base(), With(c => c.VirtualMachines[0].Name = "Dev2") },
             // The one the issue calls out by name: a NIC-name edit changes what ApplySwitchAsync binds.
             { "VM NIC name",       Base(), With(c => c.VirtualMachines[0].NicName = "Network Adapter 2") },
             // What ApplySwitchAsync actually finds the adapter by.
@@ -1152,6 +1151,26 @@ public class ConfigManagerTests : IDisposable
             { "VM bridge-lost",    Base(), With(c => c.VirtualMachines[0].OnBridgeLostAction = "shutdown") },
             { "VM bridge delay",   Base(), With(c => c.VirtualMachines[0].OnBridgeLostDelaySeconds = 5) },
         };
+    }
+
+    /// <summary>A renamed VM keeps its settings and its switch: a re-evaluation would end a manual override.</summary>
+    [Fact]
+    public void SetVmName_ChangesTheLabelAlone_AndDoesNotAffectTheNetwork()
+    {
+        var path = WriteTempConfig(new AppConfig
+        {
+            VirtualMachines = [new VmTarget { Id = "A", Name = "Old", NicId = "N", OnBridgeLostAction = "save" }, new VmTarget { Id = "B", Name = "Old" }],
+        });
+        using var mgr = MakeManager(path);
+        var affected = new List<bool>();
+        mgr.ConfigReloaded += (_, e) => affected.Add(e.AffectsNetwork);
+
+        mgr.SetVmName("a", "New");
+        mgr.SetVmName("Missing", "New");
+
+        Assert.Equal([false], affected);
+        Assert.Equal([("A", "New", "N", "save"), ("B", "Old", null, null)],
+            ReadConfig(path).VirtualMachines.Select(v => (v.Id, v.Name, v.NicId, v.OnBridgeLostAction)));
     }
 
     /// <summary>An identical config is not a change — the only case that may legitimately skip.</summary>

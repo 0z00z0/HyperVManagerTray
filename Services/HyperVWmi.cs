@@ -42,6 +42,13 @@ internal static class HyperVWmi
         return files;
     }
 
+    /// <summary>Makes a storage entry use another disk file.</summary>
+    public static void PointDiskAt(ManagementScope scope, ManagementObject storage, string file)
+    {
+        storage["HostResource"] = new[] { file };
+        Run(scope, "ModifyResourceSettings", p => p["ResourceSettings"] = new[] { storage.GetText(TextFormat.WmiDtd20) });
+    }
+
     public static IEnumerable<ManagementObject> AllVms(ManagementScope scope) =>
         Query(scope, "SELECT * FROM Msvm_ComputerSystem WHERE Caption='Virtual Machine'");
 

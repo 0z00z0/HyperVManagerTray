@@ -196,7 +196,7 @@ Right-click the tray icon → **Settings…**. Five sections in a sidebar, Manag
 
 ### Moving a VM to another PC
 
-**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. Each has **Export…**, **Files…**, **Compact…** and **Clone empty…**. **Export…** opens a window that asks for the platform, Hyper-V or Proxmox, and for the destination. **Hyper-V** copies a VM that is shut down, with its disks and its checkpoints, into one new folder named after the VM; if that folder exists already, the export is refused. Pressing **Export…** for a VM in any other state, saved included, shows why it is refused. A VM is never stopped by an export. While it runs, the total and each disk are shown with the amount copied, the percentage and a bar, along with the elapsed time; past four disks, the rest share one line. The figures for each disk are estimates when Hyper-V reports only the total, and are left out when the destination cannot be read. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved as `.pfx` files under a password chosen at export. The `.pfx` files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
+**Settings → Managed VMs → Advanced** lists every VM on the host, managed or not, with its state, processors, memory with the limits of dynamic memory, disks, network and IP address. Each has **Export…**, **Files…**, **Compact…**, **Clone empty…** and **Rename…**. **Export…** opens a window that asks for the platform, Hyper-V or Proxmox, and for the destination. **Hyper-V** copies a VM that is shut down, with its disks and its checkpoints, into one new folder named after the VM; if that folder exists already, the export is refused. Pressing **Export…** for a VM in any other state, saved included, shows why it is refused. A VM is never stopped by an export. While it runs, the total and each disk are shown with the amount copied, the percentage and a bar, along with the elapsed time; past four disks, the rest share one line. The figures for each disk are estimates when Hyper-V reports only the total, and are left out when the destination cannot be read. A VM with a virtual TPM cannot start on another PC without two certificates from this one, so these are saved as `.pfx` files under a password chosen at export. The `.pfx` files are as sensitive as the VM's own disk: with the password they open the virtual TPM of every VM made on this PC.
 
 ```
 <destination>\<VM name>\
@@ -236,11 +236,20 @@ On the new PC:
 
 **Clone empty…** creates a new VM with the same settings as one that is shut down. The window asks for a name and a folder, and lists what is copied and what is left out. The original is only read, and the new VM is not started.
 
-- Each disk is created empty as a new VHDX file of the same size and type, on the same controller and slot. A disk with checkpoints, or one that depends on another disk, becomes one independent disk.
+- Each disk is created empty as a new VHDX file of the same size and type, on the same controller and slot. A disk with checkpoints, or one that depends on another disk, becomes one independent disk. Where a file name contains the name of the original VM, the new file has the new name instead.
 - The new VM has its own ID, serial numbers and MAC addresses, and no checkpoints. A virtual TPM can keep the identity of the original.
 - Left out: devices assigned directly to the VM and virtual Fibre Channel adapters.
 - Refused: a VM that is not shut down, a physical disk, a shared disk, a persistent memory disk, a disk file that cannot be read, a shielded VM and a VM with guest state isolation.
 - The files are kept in a new folder named after the VM. A failure or a cancel removes what was created.
+
+### Renaming a VM
+
+**Rename…**, beside the name of a VM in either list, changes its name in Hyper-V in any state, without a restart. A name another VM on the PC has is refused.
+
+- Where attached disk files contain the old name, one tick gives them the new one. This needs the VM shut down and without checkpoints.
+- A disk file keeps its name when the new name is taken, or when another disk or VM uses the file.
+- A disk file that Hyper-V does not accept under its new name gets the old name back, and the message says which.
+- Folders and the computer name inside the VM keep their names.
 
 ---
 

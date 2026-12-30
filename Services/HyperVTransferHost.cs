@@ -240,8 +240,7 @@ public sealed partial class HyperVTransferHost(ILogger log) : IVmTransferHost
                 {
                     var here = place(storage, file);
                     if (string.Equals(here, file, StringComparison.OrdinalIgnoreCase)) continue;
-                    storage["HostResource"] = new[] { here };
-                    Run(scope, "ModifyResourceSettings", p => p["ResourceSettings"] = new[] { storage.GetText(TextFormat.WmiDtd20) });
+                    PointDiskAt(scope, storage, here);
                 }
                 else if (notes is not null && !File.Exists(file))
                 {

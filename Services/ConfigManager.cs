@@ -476,6 +476,15 @@ public sealed class ConfigManager : IDisposable
         },
         $"Failed to save the network adapter for VM '{vmId}'");
 
+    /// <summary>Stores the name now shown for the managed VM with <paramref name="vmId"/>. Does nothing when no
+    /// such VM is managed.</summary>
+    public void SetVmName(string vmId, string name) => SaveAndReload(
+        () => _config.FindVm(vmId) is { } vm && vm.Name != name
+            ? new SaveRequest(With(vms: ReplaceVm(vm, CopyVm(vm, v => v.Name = name))),
+                $"VM '{vm.Name}' ({vmId}) is now called '{name}', saved to {_configPath}")
+            : null,
+        $"Failed to save the name of VM '{vmId}'");
+
     /// <summary>A copy of <paramref name="vm"/> with <paramref name="change"/> applied. Every field is
     /// carried, so an edit to one setting cannot drop another.</summary>
     private static VmTarget CopyVm(VmTarget vm, Action<VmTarget> change)
@@ -806,6 +815,8 @@ public sealed class ConfigManager : IDisposable
     {
         var node = JsonSerializer.SerializeToNode(config, WriteOptions)!.AsObject();
         foreach (var name in NonNetworkProperties) node.Remove(name);
+        // A VM is found by its ID. Its name is only shown, and a rename must not end a manual override.
+        foreach (var vm in node["virtualMachines"]?.AsArray() ?? []) vm?.AsObject().Remove("name");
         return node.ToJsonString();
     }
 

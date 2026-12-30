@@ -17,6 +17,9 @@ internal sealed partial class SettingsWindow
     private bool _choosing;   // the export or the Files window is open or on its way
 
     private readonly HyperVServiceControl _services;
+    private readonly Func<Task> _refreshVms;
+    // Off while a transfer runs, like the buttons of the VM list.
+    private readonly List<Button> _managedRenames = [];
     // The card explaining an empty VM list, and what that list was read from; null while the list has VMs.
     private Border?          _emptyCard;
     private HyperVInventory? _emptyListHost;
@@ -103,12 +106,13 @@ internal sealed partial class SettingsWindow
                 var clone = SettingsStyle.Action("\uE8C8", "Clone empty…");
                 clone.Click += (_, _) => _ = GuardedAsync($"read the settings of {vm.Name}", () => CloneEmptyAsync(vm));
                 Button[] actions = [export, files, compact, clone];
-                buttons.AddRange(actions);
+                var rename = RenameButton(vm.Id, vm.Name);
+                buttons.AddRange([.. actions, rename]);
 
                 var state    = new Border { VerticalAlignment = VerticalAlignment.Center };
                 var hardware = new Border { Visibility = Visibility.Collapsed };
                 _summaryPlaces[vm.Id] = (state, hardware);
-                list.Children.Add(VmEntry(labels.GetValueOrDefault(vm.Id) ?? vm.Name, state, hardware, actions));
+                list.Children.Add(VmEntry(labels.GetValueOrDefault(vm.Id) ?? vm.Name, NameLineEnd(state, rename), hardware, actions));
             }
             if (snapshot.HyperV.Vms.Count == 0)
                 _ = GuardedAsync("read whether Hyper-V is enabled", () => ExplainEmptyListAsync(list, snapshot.HyperV));
@@ -128,7 +132,7 @@ internal sealed partial class SettingsWindow
             bar.Value           = _transfers.Percent;
             figures.Show(_transfers.Figures, _transfers.Elapsed);
             cancel.Visibility = _transfers.CanCancel ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var button in buttons) button.IsEnabled = !_transfers.Busy;
+            foreach (var button in buttons.Concat(_managedRenames)) button.IsEnabled = !_transfers.Busy;
         };
         _refreshTransfer();
         // A transfer under way must not be hidden by a group left closed.
@@ -136,8 +140,22 @@ internal sealed partial class SettingsWindow
             VmTransferRules.AdvancedHelpText, panel, openNow: _transfers.Busy);
     }
 
-    /// <summary>One VM: its name and state, its hardware, and what can be done with it along the bottom.</summary>
-    private static Border VmEntry(string name, Border state, Border hardware, Button[] actions)
+    private Button RenameButton(string vmId, string vmName)
+    {
+        var rename = SettingsStyle.Action("\uE8AC", "Rename…");
+        rename.Click += (_, _) => _ = GuardedAsync($"rename {vmName}", () => RenameVmAsync(vmId));
+        return rename;
+    }
+
+    private static StackPanel NameLineEnd(params FrameworkElement[] parts)
+    {
+        var end = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var part in parts) end.Children.Add(part);
+        return end;
+    }
+
+    /// <summary>One VM: its name with its state and Rename, its hardware, and what else can be done with it along the bottom.</summary>
+    private static Border VmEntry(string name, FrameworkElement state, Border hardware, Button[] actions)
     {
         var card = new StackPanel { Spacing = 10 };
         var row = new CardButtonRow { Spacing = 8 };
@@ -432,6 +450,35 @@ internal sealed partial class SettingsWindow
             done => string.Join(" ", done.Notes.Prepend($"{done.Name} is created with empty disks.")),
             cancelled: $"Cloning {offer.Source.Name} was cancelled. No VM was added.");
         if (!_closed) RefreshValuesFromConfig();   // the new VM belongs in the lists
+    }
+
+    private async Task RenameVmAsync(string vmId)
+    {
+        if (_choosing || _transfers.Busy) return;
+        _choosing = true;
+        VmRenameOffer   offer;
+        VmRenameChoice? choice;
+        try
+        {
+            var vmms = _services.Monitor.State(HyperVServiceKind.VirtualMachineManagement);
+            if (vmms is not (HyperVServiceState.Running or HyperVServiceState.Unknown))
+                throw new VmTransferException(VmTransferRules.EmptyListText(
+                    VmTransferRules.EmptyListState(enabled: true, readable: false, vms: 0, vmms)) + " No VM can be renamed now.");
+            offer = await Task.Run(() => _transfers.Renamer.Read(vmId));
+            if (_closed) return;
+            choice = await VmRenameDialog.ShowAsync(this, DialogTheme, offer);
+        }
+        finally { _choosing = false; }
+        if (choice is null || _closed) return;
+
+        await _transfers.RunAsync($"Renaming {offer.Name}.",
+            (_, _) => _transfers.Renamer.Rename(vmId, choice.Name, choice.DisksToo, () => _config.SetVmName(vmId, choice.Name)),
+            done => done, cancelled: null);
+        await _refreshVms();
+        if (_closed) return;
+        // A read that began before the rename holds the old name.
+        _hostReads.Invalidate();
+        RefreshValuesFromConfig();
     }
 
     private async Task<ProxmoxOptions?> AskProxmoxAsync(VmHardware vm)

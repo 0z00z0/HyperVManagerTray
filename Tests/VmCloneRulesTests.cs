@@ -131,6 +131,12 @@ public sealed class VmCloneRulesTests
     }
 
     [Fact]
+    public void New_disks_are_named_after_the_new_vm() =>
+        Assert.Equal([@"D:\N\Lab.vhdx", @"D:\N\Lab-Data.vhdx", @"D:\N\other.vhdx", @"D:\N\Lab (2).vhdx"],
+            VmCloneRules.NewDisks(Vm(Disk(@"C:\Machine\Machine.vhdx"), Disk(@"C:\Machine\machine-Data.vhdx"),
+                Disk(@"C:\Machine\other.vhdx"), Disk(@"C:\2\Machine.vhdx")), @"D:\N", "Lab").Select(d => d.Path));
+
+    [Fact]
     public void Disks_with_one_file_name_get_different_files() =>
         Assert.Equal([@"D:\N\disk.vhdx", @"D:\N\DISK (2).vhdx"],
             VmCloneRules.NewDisks(Vm(Disk(@"C:\1\disk.vhdx"), Disk(@"C:\2\DISK.vhd")), @"D:\N").Select(d => d.Path));

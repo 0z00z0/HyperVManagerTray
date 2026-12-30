@@ -840,8 +840,10 @@ public sealed partial class DashboardWindow : Window
     /// <summary>Categorises everything that affects a card's row/button layout. Uses the shared
     /// <see cref="VmStateUi.ClassifyShape"/> so a transitional state gets its own shape (no power
     /// buttons) and rebuilds the card when the transition lands (issue #30, finding 3).</summary>
-    private string ShapeOf(VmStatus? s) =>
+    private string ShapeOf(VmTarget vm, VmStatus? s) =>
         VmStateUi.ClassifyShape(s?.State).ToString()
+        // A card's title and buttons hold the names it was built with, so a renamed VM gets a new card.
+        + "|" + vm.Name + "|" + s?.Name
         + "|" + (FormatUptime(s).Length > 0)
         + "|" + (s is { VhdBytes: > 0 })
         // A service going down or coming back changes the card's buttons and greying (issue #114).
@@ -902,7 +904,7 @@ public sealed partial class DashboardWindow : Window
         {
             var vm = vms[i];
             var s  = ShownStatus(statuses, vm.Id);
-            if (!_cards.TryGetValue(vm.Id, out var card) || card.Shape != ShapeOf(s))
+            if (!_cards.TryGetValue(vm.Id, out var card) || card.Shape != ShapeOf(vm, s))
             {
                 card = BuildCard(vm, s);          // layout shape changed → rebuild this card
                 _cards[vm.Id]        = card;
@@ -1334,7 +1336,7 @@ public sealed partial class DashboardWindow : Window
         {
             Root         = root,
             VmId         = vm.Id,
-            Shape        = ShapeOf(s),
+            Shape        = ShapeOf(vm, s),
             Title        = title,
             State        = stateLabel,
             Subtitle     = subtitle,
