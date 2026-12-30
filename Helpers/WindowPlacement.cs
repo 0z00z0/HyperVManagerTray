@@ -90,7 +90,7 @@ public static class WindowPlacement
     /// </summary>
     public static readonly IReadOnlyList<(string Row, int MinWidth)> SettingRowControlMinimums =
     [
-        // General
+        // App diagnostics
         ("Log level — ComboBox MinWidth 200",                                     200),
         // Managed VMs
         ("Start managing a VM — combo MinWidth 220 over the Add button",          220),
@@ -100,8 +100,8 @@ public static class WindowPlacement
         ("Fallback switch — SuggestionCombo MinWidth 220",                        220),
         ("Fallback target VMs — box MinWidth 220 over the Add VM picker",         220),
         ("Override VM switch — ControlStrip: VM 160 | switch 160 | Apply btn",    160),
-        // Rows whose control is a lone shrinkable button or a wrapping strip of them (Maintenance's
-        // Config & logs / Network / Updates, the Adapters rename rows, the startup ToggleSwitch) declare
+        // Rows whose control is a lone shrinkable button or a wrapping strip of them (App diagnostics'
+        // Log files / Settings file / Re-check or repair, the Adapters rename rows) declare
         // no minimum and are deliberately absent — see the remarks.
     ];
 

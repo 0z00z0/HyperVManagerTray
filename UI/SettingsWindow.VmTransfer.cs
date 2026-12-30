@@ -47,8 +47,7 @@ internal sealed partial class SettingsWindow
 
     private UIElement BuildVmTransferSection()
     {
-        var panel = SettingsStyle.Section("Advanced", "\uE90F", VmTransferRules.AdvancedText, VmTransferRules.AdvancedHelpText);
-        panel.Margin = new Thickness(0, 18, 0, 0);
+        var panel = new StackPanel { Spacing = 10 };
 
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var normal = status.Foreground;
@@ -132,7 +131,9 @@ internal sealed partial class SettingsWindow
             foreach (var button in buttons) button.IsEnabled = !_transfers.Busy;
         };
         _refreshTransfer();
-        return panel;
+        // A transfer under way must not be hidden by a group left closed.
+        return Group(SettingsLayout.VmsTag, SettingsLayout.Advanced, "\uE90F", VmTransferRules.AdvancedText,
+            VmTransferRules.AdvancedHelpText, panel, openNow: _transfers.Busy);
     }
 
     /// <summary>One VM: its name and state, its hardware, and what can be done with it along the bottom.</summary>

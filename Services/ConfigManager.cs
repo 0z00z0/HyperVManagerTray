@@ -175,7 +175,7 @@ public sealed class ConfigManager : IDisposable
             _config = loaded;
             // The file parsed, so the next failure is news again. This is the ONE place every successful
             // load flows through — the constructor, the debounce tick, SaveAndReload's read-back and the
-            // Maintenance Reload button all land here — which is exactly why the re-arm belongs here and
+            // App diagnostics Reload button all land here — which is exactly why the re-arm belongs here and
             // not in any single caller (see _failureAnnounced).
             _failureAnnounced = false;
             // Latched beside the re-arm, and here for the same reason: this is the one place every

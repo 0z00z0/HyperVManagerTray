@@ -8,7 +8,7 @@ namespace HyperVManagerTray.UI;
 /// <summary>
 /// A horizontal run of controls that WRAPS onto further lines when the row is too narrow for it, used
 /// as a settings row's control wherever that control is several controls (the Override row's two combos
-/// + Apply, the Maintenance rows' buttons, a VM card's action + delay).
+/// + Apply, the App diagnostics rows' buttons, a VM card's action + delay).
 ///
 /// <para><b>What this replaces, and why it isn't a StackPanel.</b> Those rows each held a horizontal
 /// <see cref="StackPanel"/>, which has no narrow behaviour at all: it measures its children unconstrained
@@ -23,7 +23,7 @@ namespace HyperVManagerTray.UI;
 /// and font) and a minimum window width (a constant floor). The stack decision assumed a control can
 /// shrink into the width it is handed — <see cref="SettingRowPanel"/> says as much: "a ComboBox
 /// ellipsises its content". True of a ComboBox; false of a horizontal StackPanel, which is what these
-/// rows actually pass it. Raising the width constant cannot rescue them either: covering the Maintenance
+/// rows actually pass it. Raising the width constant cannot rescue them either: covering the App diagnostics
 /// row's four buttons (~640 DIP natural) would force a ~1050 DIP minimum window. A control that genuinely
 /// shrinks is what the design already assumed it had, so this supplies one — and it holds at any width,
 /// which no constant does.</para>

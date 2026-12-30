@@ -167,7 +167,7 @@ internal sealed class NetworkActions
     /// host vNIC on each configured bridged switch back to one (see
     /// <see cref="HyperVManager.RepairHostVNicAsync"/>) and reports the outcome.
     ///
-    /// <para>Lives in Settings → Maintenance as of issue #34 (it is a recovery tool, not a quick
+    /// <para>Lives in Settings → App diagnostics as of issue #34 (it is a recovery tool, not a quick
     /// command). The recorded trade-off: the automatic pass runs only once, ~15 s after startup
     /// (<c>App.HealSwitchOrphansOnStartupAsync</c>), so a mid-session dock cycle now needs Settings
     /// opened — which works fine while host networking is down, since all of this UI is local.</para>

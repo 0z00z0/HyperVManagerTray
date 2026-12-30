@@ -35,9 +35,25 @@ internal static class AppColors
     // ── Icons beside a value ────────────────────────────────────────────────────
     internal static readonly SolidColorBrush IconBrush = new(Blue);
 
-    // ── Tints of the app's blue, thin enough for both themes ────────────────────
-    internal static readonly SolidColorBrush HeadingTintBrush = new(Color.FromArgb(0x26, Blue.R, Blue.G, Blue.B));
+    // ── The edge of the card under the pointer ──────────────────────────────────
     internal static readonly SolidColorBrush HoverStrokeBrush = new(Color.FromArgb(0x80, Blue.R, Blue.G, Blue.B));
+
+    // ── Group headings: three steps of blue, each measuring 4.5:1 or more on its own tint ───────
+    private static readonly SolidColorBrush[] HeadingOnLight =
+        [new(Color.FromArgb(255, 0x16, 0x4A, 0x8C)), new(Color.FromArgb(255, 0x0A, 0x52, 0x80)), new(Color.FromArgb(255, 0x24, 0x3F, 0x94))];
+    private static readonly SolidColorBrush[] HeadingOnDark =
+        [new(Color.FromArgb(255, 0x8D, 0xBC, 0xF0)), new(Color.FromArgb(255, 0x70, 0xC5, 0xF5)), new(Color.FromArgb(255, 0xA5, 0xB9, 0xF2))];
+
+    /// <summary>The blue of group heading <paramref name="step"/>; steps past the third start again.</summary>
+    internal static SolidColorBrush HeadingBlue(int step, bool dark) =>
+        (dark ? HeadingOnDark : HeadingOnLight)[step % HeadingOnLight.Length];
+
+    /// <summary>The thin fill behind heading <paramref name="step"/>; <paramref name="alpha"/> is stronger under the pointer.</summary>
+    internal static SolidColorBrush HeadingTint(int step, bool dark, byte alpha = 0x26)
+    {
+        var c = HeadingBlue(step, dark).Color;
+        return new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+    }
 
     /// <summary>The colour of a meter that is <paramref name="fraction"/> full.</summary>
     internal static SolidColorBrush ForLoad(double fraction) =>

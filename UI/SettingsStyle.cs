@@ -17,30 +17,150 @@ internal static class SettingsStyle
     private const float RestDepth = 4, HoverDepth = 16;
     private static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(150);
 
-    /// <summary>A section: a tinted heading, one line about what it holds, and room for its cards.</summary>
-    /// <param name="help">Short lines for the (i) after the title.</param>
-    public static StackPanel Section(string title, string glyph, string text, string help)
+    /// <summary>A section that always shows: a tinted heading, its text, and room for its cards.</summary>
+    /// <param name="help">Short lines for the (i) after the title; null for none.</param>
+    public static StackPanel Section(string title, string glyph, string text, string? help, int step = 0)
     {
-        var name = new TextBlock
+        var heading = HeaderContent(title, glyph, text, help, step);
+        var band = new Border
         {
-            Text = title, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            BorderThickness = new Thickness(3, 0, 0, 0), CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(12, 8, 12, 8), Child = heading,
         };
-        AutomationProperties.SetHeadingLevel(name, AutomationHeadingLevel.Level1);
-        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        line.Children.Add(Icon(glyph, 18));
-        line.Children.Add(name);
-        line.Children.Add(InfoButton.Create(help));
+        void Paint()
+        {
+            var dark = band.ActualTheme == ElementTheme.Dark;
+            band.Background  = AppColors.HeadingTint(step, dark);
+            band.BorderBrush = AppColors.HeadingBlue(step, dark);
+        }
+        band.Loaded             += (_, _) => Paint();
+        band.ActualThemeChanged += (_, _) => Paint();
+        Paint();
 
         var section = new StackPanel { Spacing = 10 };
-        section.Children.Add(new Border
-        {
-            Background = AppColors.HeadingTintBrush, BorderBrush = AppColors.IconBrush, BorderThickness = new Thickness(3, 0, 0, 0),
-            CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 6, 12, 6), Child = line,
-        });
-        section.Children.Add(Small(text));
+        section.Children.Add(band);
         // Cards slide when one above them appears or goes.
         section.ChildrenTransitions = [new RepositionThemeTransition { IsStaggeringEnabled = false }];
         return section;
+    }
+
+    /// <summary>The same heading as <see cref="Section"/> as a card that opens and closes over <paramref name="body"/>.</summary>
+    /// <param name="changed">Told when the person opens or closes it.</param>
+    public static Expander Collapsible(string title, string glyph, string text, string? help, int step,
+        bool expanded, Action<bool> changed, StackPanel body)
+    {
+        body.ChildrenTransitions = [new RepositionThemeTransition { IsStaggeringEnabled = false }];
+        var group = new Expander
+        {
+            Header = HeaderContent(title, glyph, text, help, step), Content = body, IsExpanded = expanded,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Resources = Chrome(step),
+        };
+        AutomationProperties.SetName(group, title);
+        group.RegisterPropertyChangedCallback(Expander.IsExpandedProperty, (_, _) => changed(group.IsExpanded));
+        return group;
+    }
+
+    /// <summary>The icon, title, (i) and one line of text of a heading, in the blue of <paramref name="step"/>.</summary>
+    private static StackPanel HeaderContent(string title, string glyph, string text, string? help, int step)
+    {
+        var name = new TextBlock
+        {
+            Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetHeadingLevel(name, AutomationHeadingLevel.Level1);
+        var icon = Icon(glyph, 18);
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        line.Children.Add(icon);
+        line.Children.Add(name);
+        if (help is not null) line.Children.Add(InfoButton.Create(help));
+
+        var content = new StackPanel { Spacing = 2 };
+        content.Children.Add(line);
+        if (text.Length > 0)
+        {
+            var small = Small(text);
+            small.Margin = new Thickness(28, 0, 0, 0);
+            content.Children.Add(small);
+        }
+        void Paint()
+        {
+            var blue = AppColors.HeadingBlue(step, content.ActualTheme == ElementTheme.Dark);
+            name.Foreground = blue;
+            icon.Foreground = blue;
+        }
+        content.Loaded             += (_, _) => Paint();
+        content.ActualThemeChanged += (_, _) => Paint();
+        Paint();
+        return content;
+    }
+
+    /// <summary>The group's own look for the in-box expander, in both themes: a tinted header with a bar at its edge, and a bare body.</summary>
+    private static ResourceDictionary Chrome(int step)
+    {
+        static ResourceDictionary Look(int step, bool dark)
+        {
+            var tint  = AppColors.HeadingTint(step, dark);
+            var hover = AppColors.HeadingTint(step, dark, 0x40);
+            var blue  = AppColors.HeadingBlue(step, dark);
+            var none  = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            return new ResourceDictionary
+            {
+                ["ExpanderHeaderBackground"]              = tint,
+                ["ExpanderHeaderBackgroundPointerOver"]   = hover,
+                ["ExpanderHeaderBackgroundPressed"]       = hover,
+                ["ExpanderHeaderBorderBrush"]             = blue,
+                ["ExpanderHeaderBorderBrushPointerOver"]  = blue,
+                ["ExpanderHeaderBorderBrushPressed"]      = blue,
+                ["ExpanderHeaderBorderThickness"]         = new Thickness(3, 0, 0, 0),
+                ["ExpanderChevronForeground"]             = blue,
+                ["ExpanderChevronPointerOverForeground"]  = blue,
+                ["ExpanderChevronPressedForeground"]      = blue,
+                ["ExpanderContentBackground"]             = none,
+                ["ExpanderContentBorderBrush"]            = none,
+                ["ExpanderContentBorderThickness"]        = new Thickness(0),
+                ["ExpanderContentPadding"]                = new Thickness(0, 10, 0, 0),
+            };
+        }
+        var chrome = new ResourceDictionary();
+        chrome.ThemeDictionaries["Default"] = Look(step, dark: true);
+        chrome.ThemeDictionaries["Light"]   = Look(step, dark: false);
+        return chrome;
+    }
+
+    /// <summary>Neutral card look for an expander inside a group, undoing the group's inherited blue chrome.</summary>
+    public static ResourceDictionary PlainChrome()
+    {
+        static ResourceDictionary Look(bool dark)
+        {
+            static SolidColorBrush Argb(byte a, byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(a, r, g, b));
+            var fill   = dark ? Argb(0x0D, 255, 255, 255) : Argb(0xB3, 255, 255, 255);
+            var hover  = dark ? Argb(0x14, 255, 255, 255) : Argb(0x80, 255, 255, 255);
+            var stroke = dark ? Argb(0x19, 0, 0, 0) : Argb(0x0F, 0, 0, 0);
+            var text   = dark ? Argb(0xFF, 255, 255, 255) : Argb(0xE4, 0, 0, 0);
+            var none   = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            return new ResourceDictionary
+            {
+                ["ExpanderHeaderBackground"]              = fill,
+                ["ExpanderHeaderBackgroundPointerOver"]   = hover,
+                ["ExpanderHeaderBackgroundPressed"]       = hover,
+                ["ExpanderHeaderBorderBrush"]             = stroke,
+                ["ExpanderHeaderBorderBrushPointerOver"]  = stroke,
+                ["ExpanderHeaderBorderBrushPressed"]      = stroke,
+                ["ExpanderHeaderBorderThickness"]         = new Thickness(1),
+                ["ExpanderChevronForeground"]             = text,
+                ["ExpanderChevronPointerOverForeground"]  = text,
+                ["ExpanderChevronPressedForeground"]      = text,
+                ["ExpanderContentBackground"]             = none,
+                ["ExpanderContentBorderBrush"]            = stroke,
+                ["ExpanderContentBorderThickness"]        = new Thickness(1, 0, 1, 1),
+                ["ExpanderContentPadding"]                = new Thickness(16),
+            };
+        }
+        var chrome = new ResourceDictionary();
+        chrome.ThemeDictionaries["Default"] = Look(dark: true);
+        chrome.ThemeDictionaries["Light"]   = Look(dark: false);
+        return chrome;
     }
 
     /// <summary>The heading of a group inside a section.</summary>

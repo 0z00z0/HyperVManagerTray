@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System.Net.NetworkInformation;
@@ -18,19 +19,16 @@ namespace HyperVManagerTray.UI;
 
 /// <summary>
 /// The consolidated Settings window — a left-nav <see cref="NavigationView"/> (issue #23) with one
-/// category per pane item: General (log level), Managed VMs (per-VM on-bridge-lost
-/// action + delay), Network (the full rules editor + editable fallback switch/target-VMs — values that
-/// were previously reachable only by hand-editing config.json), Adapters (rename a physical NIC's
-/// description), MQTT (the shared <see cref="MqttSettingsPanel"/>, hosted whole — this window supplies
-/// the heading around it and the one control the panel has no counterpart for, taking the published
-/// device off the broker), Maintenance
-/// (open config/log, reload, check for updates), and About (embeds the shared
-/// <see cref="BrandAboutControl"/> content inline rather than opening a second window).
+/// category per tab, in the order <see cref="SettingsLayout.Tabs"/> names: Managed VMs (per-VM adapter
+/// and on-bridge-lost action, then every VM on the PC), Network (the rules, fallback and override, then
+/// the adapters), Remote control (the shared <see cref="MqttSettingsPanel"/>, hosted whole — this window
+/// supplies the heading around it), App diagnostics (log level, config, logs, network tools) and About
+/// (the shared <see cref="BrandAboutControl"/> inline, with Check for updates and Install updates
+/// automatically). Each tab is a list of groups that open and close; the main group of a tab opens
+/// expanded, and what was opened or closed is remembered until the window closes.
 ///
 /// <para>Everything persists through the existing <see cref="ConfigManager"/> (no parallel store).
-/// Sections are built in code — the same code-first card idiom <see cref="DashboardWindow"/> uses — so
-/// the app keeps one visual language without a separate settings-control dependency (zero new packages;
-/// the NavigationView is in-box WinUI).</para>
+/// Sections are built in code — the same code-first card idiom <see cref="DashboardWindow"/> uses.</para>
 ///
 /// <para>Window creation deliberately uses THIS app's proven native placement path
 /// (<see cref="NativeMethods.GetCursorMonitorMetrics"/> + <see cref="AppWindow.Resize"/>/<see cref="AppWindow.Move"/>),
@@ -68,7 +66,7 @@ internal sealed partial class SettingsWindow : Window
     // rest. Two reasons, and both are the shared panel's own contract: Initialise may be called only
     // once, and the panel holds the staged broker edits and the expander states, which a rebuild would
     // throw away mid-edit. The whole section is cached, not just the panel, so nothing is ever re-parented
-    // (BuildSections clears MqttPanel, which detaches this element cleanly and leaves its children alone).
+    // (BuildSections clears RemoteControlPanel, which detaches this element cleanly and leaves its children alone).
     private UIElement?        _mqttSection;
     private MqttSettingsPanel? _mqttSettings;
 
@@ -83,9 +81,13 @@ internal sealed partial class SettingsWindow : Window
 
     private ComboBox? _logLevelCombo;
 
-    /// <summary>The automatic-install switch. Rebuilt with the rest of the General section, so it always
-    /// shows the stored value.</summary>
-    private ToggleSwitch? _autoUpdateToggle;
+    /// <summary>The automatic-install button on the About tab and the setting it shows. Rebuilt with the
+    /// rest of the window, so it always shows the stored value.</summary>
+    private Button? _autoUpdateButton;
+    private bool _autoUpdateOn;
+
+    // What the person has opened or closed since the window opened; not saved.
+    private readonly GroupExpansion _expansion = new();
 
     // Network rules editor (issue #23). _workingRules is the UI's authoritative copy while the window is
     // open (deep copies of config rules); edits mutate it in place and persist via _config.SaveRules, so
@@ -263,7 +265,7 @@ internal sealed partial class SettingsWindow : Window
     // Leaves the user with a visible explanation instead of a blank window if section building throws
     // part-way. Uses no theme brushes, so it can't itself fault; adds no window activation, so it can't
     // reintroduce the orphaned-never-shown-window risk SafeInit exists to prevent.
-    private void ShowLoadFailurePlaceholder() => GeneralPanel.Children.Add(new TextBlock
+    private void ShowLoadFailurePlaceholder() => VmsPanel.Children.Add(new TextBlock
     {
         Text         = "Settings could not be fully loaded. See the crash log for details.",
         TextWrapping = TextWrapping.Wrap,
@@ -280,7 +282,7 @@ internal sealed partial class SettingsWindow : Window
     {
         _closed = true;
         if (_logLevelCombo is not null) _logLevelCombo.SelectionChanged -= OnLogLevelChanged;
-        if (_autoUpdateToggle is not null) _autoUpdateToggle.Toggled -= OnAutoUpdateToggled;
+        if (_autoUpdateButton is not null) _autoUpdateButton.Click -= OnAutoUpdateClicked;
 
         // An in-flight broker probe outlives this window by up to its own budget, and marshalling back
         // into a torn-down XAML tree throws. Cancel is silent before Initialise.
@@ -310,12 +312,12 @@ internal sealed partial class SettingsWindow : Window
     }
 
     // Toggles which category panel is visible. Guarded against firing during InitializeComponent (the
-    // General item's IsSelected="True" raises this before the content panels' backing fields are set)
+    // first item's IsSelected="True" raises this before the content panels' backing fields are set)
     // and against a torn-down window.
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         // _panels is null until BuildSections has run, so an early fire during InitializeComponent (the
-        // General item's IsSelected="True" raises this before every panel field is set) is ignored
+        // first item's IsSelected="True" raises this before every panel field is set) is ignored
         // rather than dereferencing an unset panel and NRE-ing out of the ctor (finding 6).
         if (_closed || _panels is null) return;
         if (args.SelectedItem is not NavigationViewItem { Tag: string tag }) return;
@@ -326,7 +328,7 @@ internal sealed partial class SettingsWindow : Window
         // Coming back on screen with nothing edited: re-read only what the live connection decides, so
         // the status rows are not showing the link as it was when the window opened. Refresh touches no
         // store and is silent before Initialise, unlike Reload.
-        if (tag == "Mqtt") _mqttSettings?.Refresh();
+        if (tag == SettingsLayout.RemoteControlTag) _mqttSettings?.Refresh();
     }
 
     // ── Window chrome / placement ────────────────────────────────────────────────
@@ -412,17 +414,12 @@ internal sealed partial class SettingsWindow : Window
 
         _panels = new Dictionary<string, StackPanel>(StringComparer.Ordinal)
         {
-            ["General"]     = GeneralPanel,
-            ["Vms"]         = VmsPanel,
-            ["Network"]     = NetworkPanel,
-            ["Adapters"]    = AdaptersPanel,
-            ["Mqtt"]        = MqttPanel,
-            ["Maintenance"] = MaintenancePanel,
-            ["About"]       = AboutPanel,
+            [SettingsLayout.VmsTag]           = VmsPanel,
+            [SettingsLayout.NetworkTag]       = NetworkPanel,
+            [SettingsLayout.RemoteControlTag] = RemoteControlPanel,
+            [SettingsLayout.DiagnosticsTag]   = DiagnosticsPanel,
+            [SettingsLayout.AboutTag]         = AboutPanel,
         };
-
-        GeneralPanel.Children.Clear();
-        GeneralPanel.Children.Add(BuildGeneralSection());
 
         VmsPanel.Children.Clear();
         VmsPanel.Children.Add(BuildVmSection());
@@ -430,15 +427,13 @@ internal sealed partial class SettingsWindow : Window
 
         NetworkPanel.Children.Clear();
         NetworkPanel.Children.Add(BuildNetworkSection());
+        NetworkPanel.Children.Add(BuildAdaptersSection());
 
-        AdaptersPanel.Children.Clear();
-        AdaptersPanel.Children.Add(BuildAdaptersSection());
+        RemoteControlPanel.Children.Clear();
+        RemoteControlPanel.Children.Add(BuildMqttSection());
 
-        MqttPanel.Children.Clear();
-        MqttPanel.Children.Add(BuildMqttSection());
-
-        MaintenancePanel.Children.Clear();
-        MaintenancePanel.Children.Add(BuildMaintenanceSection());
+        DiagnosticsPanel.Children.Clear();
+        foreach (var group in BuildDiagnosticsGroups()) DiagnosticsPanel.Children.Add(group);
 
         AboutPanel.Children.Clear();
         AboutPanel.Children.Add(BuildAboutSection());
@@ -646,8 +641,8 @@ internal sealed partial class SettingsWindow : Window
         var content = new StackPanel { Spacing = 6 };
         content.Children.Add(new TextBlock
         {
-            Text = "Needs attention: these settings name something that is not identified on this host, "
-                 + "so nothing acts on them. Pick the right object below, or forget the names.",
+            Text = "Needs attention: these settings name something this host cannot identify, "
+                 + "so nothing acts on them. Pick the right object, or forget the names.",
             TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold,
         });
         foreach (var item in outstanding)
@@ -714,101 +709,11 @@ internal sealed partial class SettingsWindow : Window
         return button;
     }
 
-    // ── General ──────────────────────────────────────────────────────────────────
-
-    private UIElement BuildGeneralSection()
-    {
-        var panel = Section("General");
-
-        // Run at logon is the tray menu's "Launch at startup" tick and nowhere else, so that the
-        // setting has one place to be read and changed.
-
-        // Log level — previously only editable by hand in config.json.
-        _logLevelCombo = new ComboBox { MinWidth = 200 };
-        WithUpdatingSuppressed(() => PopulateLabelCombo(
-            _logLevelCombo, SettingsOptions.LogLevels, SettingsOptions.LogLevelToIndex(_config.Current.LogLevel)));
-        _logLevelCombo.SelectionChanged += OnLogLevelChanged;
-        panel.Children.Add(SettingRow(
-            "Log level",
-            // The logging lane makes this govern every log file, not just switcher.log (issue #24).
-            "Minimum severity written to all of the app's log files. Debug captures diagnostic detail; None disables logging.",
-            _logLevelCombo));
-
-        // Off unless switched on, and off is what an absent setting means: with it off nothing is even
-        // checked in the background, and updates arrive only through the tray's "Check for updates".
-        _autoUpdateToggle = new ToggleSwitch
-        {
-            IsOn                = _config.Current.InstallUpdatesAutomatically,
-            OnContent           = "On",
-            OffContent          = "Off",
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        _autoUpdateToggle.Toggled += OnAutoUpdateToggled;
-        panel.Children.Add(SettingRow(
-            "Install updates automatically",
-            "A new version is downloaded and installed on its own, with nothing to accept. It waits for "
-          + "a free machine: the screen locked, or ten minutes with nobody touching the keyboard or "
-          + "mouse. The app closes and starts again to install, so anything open in it goes. Virtual "
-          + "machines keep running — Hyper-V, not this app, is what holds them up. Off: nothing is "
-          + "checked in the background and updates come from the tray's Check for updates.",
-            _autoUpdateToggle));
-
-        return panel;
-    }
-
-    /// <summary>
-    /// Saves the automatic-install switch. The save raises a config reload, which is where the update
-    /// component's policy is started or stopped, so the switch takes effect at once.
-    /// </summary>
-    private void OnAutoUpdateToggled(object sender, RoutedEventArgs e)
-    {
-        if (_updating || _autoUpdateToggle is null) return;
-        var enabled = _autoUpdateToggle.IsOn;
-        Task.Run(() =>
-        {
-            try { _config.UpdateInstallUpdatesAutomatically(enabled); }
-            catch (Exception ex)
-            {
-                _ui.TryEnqueue(() =>
-                {
-                    if (_closed) return;
-                    NativeMethods.Warn(
-                        $"Could not save the automatic update setting:\n\n{ex.Message}", AppInfo.Name);
-                });
-            }
-        });
-    }
-
-    private void OnLogLevelChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_updating || _logLevelCombo is null || _logLevelCombo.SelectedIndex < 0) return;
-        var level = SettingsOptions.IndexToLogLevel(_logLevelCombo.SelectedIndex);
-        Task.Run(() =>
-        {
-            try { _config.UpdateLogLevel(level); }
-            catch (Exception ex)
-            {
-                _ui.TryEnqueue(() =>
-                {
-                    if (_closed) return;
-                    NativeMethods.Warn(
-                        $"Could not save the log level:\n\n{ex.Message}", AppInfo.Name);
-                });
-            }
-        });
-    }
-
     // ── Managed VMs (on-bridge-lost action) ──────────────────────────────────────
 
     private UIElement BuildVmSection()
     {
-        var panel = SettingsStyle.Section("Managed VMs", "\uE7F4", "The VMs this app reconnects when the network changes.",
-            VmTransferRules.Bullets(
-                "Network adapter: the adapter of the VM that is reconnected.",
-                "On bridge lost: what happens to the VM when the bridged network is gone.",
-                "The switch falls back to the default then.",
-                "The action is cancelled if the bridge returns within the delay."));
-
+        var panel = new StackPanel { Spacing = 10 };
         if (BuildAttention() is { } attention) panel.Children.Add(SettingsStyle.Card(attention));
 
         var vms = _config.Current.VirtualMachines;
@@ -830,7 +735,13 @@ internal sealed partial class SettingsWindow : Window
         }
 
         panel.Children.Add(BuildAddVmCard());
-        return panel;
+        return Group(SettingsLayout.VmsTag, SettingsLayout.ManagedVms, "\uE7F4", "The VMs this app reconnects when the network changes.",
+            VmTransferRules.Bullets(
+                "Network adapter: the adapter of the VM that is reconnected.",
+                "On bridge lost: what happens to the VM when the bridged network is gone.",
+                "The switch falls back to the default then.",
+                "The action is cancelled if the bridge returns within the delay."),
+            panel);
     }
 
     /// <summary>
@@ -1027,12 +938,7 @@ internal sealed partial class SettingsWindow : Window
 
     private UIElement BuildNetworkSection()
     {
-        var panel = Section("Network");
-        panel.Children.Add(Description(
-            "Rules map a recognised host network (by adapter MAC and/or IP subnet) to the Hyper-V " +
-            "virtual switch the listed VMs should use. Rules are evaluated by ascending priority; the " +
-            "first match wins. When none match, the fallback switch is used."));
-
+        var panel = new StackPanel { Spacing = 10 };
         if (BuildAttention() is { } attention) panel.Children.Add(Card(attention));
 
         // Snapshot config into the working list the editor mutates.
@@ -1042,11 +948,6 @@ internal sealed partial class SettingsWindow : Window
         // live rule (the objects are all new) but would leak for the window's lifetime.
         _draftRules.Clear();
         foreach (var r in _config.Current.Rules) _workingRules.Add(ConfigManager.CleanRule(r));
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Rules", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 6, 0, 0),
-        });
 
         _rulesListPanel = new StackPanel { Spacing = 10 };
         RebuildRuleCards();
@@ -1105,10 +1006,7 @@ internal sealed partial class SettingsWindow : Window
         panel.Children.Add(addButtons);
 
         // Fallback (editable) — the switch + target VMs used when no rule matches.
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Fallback", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 0),
-        });
+        panel.Children.Add(SettingsStyle.Group("Fallback"));
 
         var fb = _config.Current.Fallback;
         var fallbackSwitchCombo = IdentityCombo(
@@ -1119,22 +1017,28 @@ internal sealed partial class SettingsWindow : Window
             (id, name) => CommitFallback(id is null ? null : new SwitchRef(id, name), null));
         panel.Children.Add(SettingRow(
             "Fallback switch",
-            "Used when no rule matches (typically a NAT switch such as the Hyper-V \"Default Switch\"). "
-            + "Offers the host's switches.",
-            fallbackSwitchCombo));
+            "Used when no rule matches.",
+            fallbackSwitchCombo,
+            VmTransferRules.Bullets(
+                "Typically a NAT switch, such as the Hyper-V Default Switch.",
+                "The list offers the switches of this host.")));
 
         panel.Children.Add(SettingRow(
             "Fallback target VMs",
             "The managed VMs reconnected to the fallback switch.",
             VmChecklist(fb.TargetVmIds, ids => CommitFallback(null, ids))));
 
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Override", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 0),
-        });
+        panel.Children.Add(SettingsStyle.Group("Override"));
         panel.Children.Add(BuildOverrideRow());
 
-        return panel;
+        return Group(SettingsLayout.NetworkTag, SettingsLayout.Rules, "\uE8FD",
+            "Rules choose the virtual switch for each recognised network.",
+            VmTransferRules.Bullets(
+                "A rule recognises a network by adapter MAC address, IP subnet, or both.",
+                "Rules are checked by ascending priority, and the first match wins.",
+                "When no rule matches, the fallback switch is used.",
+                "The VMs listed in the rule are reconnected to its switch."),
+            panel);
     }
 
     /// <summary>
@@ -1204,11 +1108,13 @@ internal sealed partial class SettingsWindow : Window
         return SettingRow(
             "Override VM switch",
             vms.Count == 0
-                ? "No VMs are managed yet — add one under Managed VMs first."
-                : "Force a managed VM onto a specific virtual switch now. A bridged switch is first connected "
-                  + "to the adapter in use, Wi-Fi or wired, after a question, since the network drops for a few "
-                  + "seconds. This is temporary: the next network change re-evaluates the rules and reverts it.",
-            controls);
+                ? "No VMs are managed yet. Add one under Managed VMs first."
+                : "Moves a managed VM to the chosen switch now. The next network change reverts it.",
+            controls,
+            VmTransferRules.Bullets(
+                "A bridged switch is first connected to the adapter in use, Wi-Fi or wired.",
+                "A question comes first, because the network drops for a few seconds.",
+                "The next network change checks the rules again and reverts the override."));
     }
 
     /// <summary>
@@ -1435,16 +1341,18 @@ internal sealed partial class SettingsWindow : Window
         Field($"{HyperVServiceNames.DisplayName(HyperVServiceKind.HostCompute)} service", computeCombo);
         Field("Service stop delay", stopDelay);
 
-        var servicesNote = new TextBlock
+        var servicesNote = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        servicesNote.Children.Add(new TextBlock
         {
-            Text = "When this rule becomes active. A start runs before any VM starts. A stop saves every "
-                 + "running VM on the host first, and is skipped while Auto-start VMs is on. The Host "
-                 + "Compute Service is stopped only from the dashboard. "
-                 + ServiceStopGuard.HostComputeSideEffects,
-            FontSize     = 12,
-            Opacity      = 0.7,
-            TextWrapping = TextWrapping.Wrap,
-        };
+            Text = "Applied when this rule becomes active.", FontSize = 12, Opacity = 0.7,
+            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+        });
+        servicesNote.Children.Add(InfoButton.Create(VmTransferRules.Bullets(
+            "A start runs before any VM starts.",
+            "A stop saves every running VM on the host first.",
+            "A stop is skipped while Auto-start VMs is on.",
+            "The Host Compute Service is stopped only from the dashboard.",
+            ServiceStopGuard.HostComputeSideEffects)));
         Grid.SetRow(servicesNote, row); Grid.SetColumn(servicesNote, 0); Grid.SetColumnSpan(servicesNote, 2);
         grid.Children.Add(servicesNote);
 
@@ -1484,6 +1392,7 @@ internal sealed partial class SettingsWindow : Window
             // Bounded like the other wrapping lines on this page: a header presenter is sized by its
             // content, so an unbounded line would push the row wider than the window instead of wrapping.
             MaxWidth     = 460,
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
 
         void Refresh()
@@ -1510,6 +1419,7 @@ internal sealed partial class SettingsWindow : Window
             IsExpanded                 = _draftRules.Contains(rule),
             HorizontalAlignment        = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Resources                  = SettingsStyle.PlainChrome(),
         };
     }
 
@@ -1621,16 +1531,7 @@ internal sealed partial class SettingsWindow : Window
 
     private UIElement BuildAdaptersSection()
     {
-        var panel = Section("Adapters");
-        // Worded to match RenameAdapterWindow's own explanation of the same act (issue #42), and saying
-        // "adapters" where it used to say "NICs". The two "Hyper-V Manager" mentions here and in that
-        // dialog DO mean Microsoft's MMC snap-in — one of the places the description surfaces — so they
-        // stay; it is this app's own popup title that must never claim that name.
-        panel.Children.Add(Description(
-            "Rename a physical adapter's description — the text Device Manager, Hyper-V Manager and " +
-            "Windows Settings show for it. It does not change the adapter's Windows name (its connection " +
-            "alias). Renaming briefly drops that adapter's connection. Only real physical adapters are " +
-            "listed — Bluetooth/VPN/virtual adapters are hidden."));
+        var panel = new StackPanel { Spacing = 10 };
 
         // Adapter enumeration (AdapterMatcher.GetPhysicalAdapters) hits WMI/NDIS and can stall on a
         // flaky USB-Ethernet dock. Never do it on the UI thread inside the ctor (that would freeze the
@@ -1652,7 +1553,16 @@ internal sealed partial class SettingsWindow : Window
             foreach (var r in BuildAdapterRows(snapshot.Adapters)) rowsPanel.Children.Add(r);
         });
 
-        return panel;
+        // Worded to match RenameAdapterWindow's own explanation of the same act (issue #42). The two
+        // "Hyper-V Manager" mentions here and in that dialog DO mean Microsoft's MMC snap-in — one of the
+        // places the description surfaces — so they stay; this app's own popup title must never claim that name.
+        return Group(SettingsLayout.NetworkTag, SettingsLayout.Adapters, "\uE839",
+            "Rename the description of a physical adapter. Renaming briefly drops its connection.",
+            VmTransferRules.Bullets(
+                "The description is what Device Manager, Hyper-V Manager and Windows Settings show.",
+                "The Windows name of the adapter, its connection alias, is not changed.",
+                "Only physical adapters are listed. Bluetooth, VPN and virtual adapters are hidden."),
+            panel);
     }
 
     private List<UIElement> BuildAdapterRows(IReadOnlyList<PhysicalAdapterInfo> adapters)
@@ -1699,13 +1609,14 @@ internal sealed partial class SettingsWindow : Window
             return cached;
         }
 
-        var panel = Section("Remote control (MQTT)");
+        var panel = SettingsStyle.Section(SettingsLayout.RemoteControl.Title, "\uE701",
+            "Publishes state to a remote control server and takes commands from it.", null);
 
         if (_mqtt is null)
         {
             panel.Children.Add(Card(Description(
-                "The connection to the remote control server did not start, so there is nothing to configure here. See mqtt.log "
-                + "under Maintenance for why.")));
+                "The connection to the remote control server did not start, so there is nothing to configure. "
+                + "The reason is in the Remote control log, under App diagnostics.")));
             _mqttSection = panel;
             return panel;
         }
@@ -1720,30 +1631,39 @@ internal sealed partial class SettingsWindow : Window
         return panel;
     }
 
-    // ── Maintenance ────────────────────────────────────────────────────────────────
+    // ── App diagnostics ────────────────────────────────────────────────────────────
 
     // The last "Reload config from disk" confirmation, held here rather than on the TextBlock because a
-    // successful reload rebuilds the whole Maintenance section and would otherwise discard it (issue #39).
+    // successful reload rebuilds every section and would otherwise discard it (issue #39).
     // Null = nothing to show (never reloaded, or the last reload failed and said so in a dialog instead).
     private string? _reloadResultMessage;
 
     // The last "Add current network" outcome, shown beside its button by the rebuild that follows it.
     private NetworkStatusUi.AddRuleReport? _addCurrentReport;
 
-    private UIElement BuildMaintenanceSection()
+    private List<UIElement> BuildDiagnosticsGroups()
     {
-        var panel = Section("Maintenance");
+        const string tab = SettingsLayout.DiagnosticsTag;
 
-        // ControlStrip: four controls at ~640 DIP natural. No sane minimum window width covers that
-        // (it would take ~1050), so these wrap rather than being clipped out of the card.
-        var buttons = new ControlStrip();
-
-        var openConfig = new Button { Content = "Open config.json" };
-        openConfig.Click += (_, _) => Shell.OpenOrReveal(ConfigManager.GetConfigPath());
+        // ── Logging ──
+        var logging = new StackPanel { Spacing = 10 };
+        _logLevelCombo = new ComboBox { MinWidth = 200 };
+        WithUpdatingSuppressed(() => PopulateLabelCombo(
+            _logLevelCombo, SettingsOptions.LogLevels, SettingsOptions.LogLevelToIndex(_config.Current.LogLevel)));
+        _logLevelCombo.SelectionChanged += OnLogLevelChanged;
+        logging.Children.Add(SettingRow(
+            "Log level",
+            "Lowest severity written to every log file.",
+            _logLevelCombo,
+            VmTransferRules.Bullets(
+                "A level writes itself and everything more severe.",
+                "Trace is the most verbose and Critical the least.",
+                "Debug, the default, adds diagnostic detail.",
+                "None switches logging off.")));
 
         // The app writes four separate logs (switcher.log, vm-power.log, ui.log — issues #20/#21 — and
-        // mqtt.log, issue #75), so a single "Open log file" button no longer covers them. Expose each
-        // one, plus a reveal of the whole data folder (which also surfaces crash.log).
+        // mqtt.log, issue #75), so one button no longer covers them. Each one is offered, plus a reveal
+        // of the whole data folder (which also surfaces crash.log).
         var openLog = new DropDownButton { Content = "Open log" };
         var logMenu = new MenuFlyout();
         void AddLogItem(string text, string path) =>
@@ -1763,10 +1683,18 @@ internal sealed partial class SettingsWindow : Window
             Command = new RelayCommand(() => Shell.OpenOrReveal(AppInfo.DataDir)),
         });
         openLog.Flyout = logMenu;
+        logging.Children.Add(SettingRow("Log files", "Open one of the log files, or the folder that holds them.", openLog));
+
+        // ── Configuration ──
+        var configuration = new StackPanel { Spacing = 10 };
+        // ControlStrip: the controls wrap rather than being clipped out of the card at a narrow width.
+        var buttons = new ControlStrip();
+
+        var openConfig = new Button { Content = "Open config.json" };
+        openConfig.Click += (_, _) => Shell.OpenOrReveal(ConfigManager.GetConfigPath());
 
         // Inline outcome for the happy path (issue #39). A modal for "it worked" is noise; silence,
-        // however, was worse — the button gave no signal at all, so a reload that parsed and one that
-        // threw looked identical from here.
+        // however, was worse — a reload that parsed and one that threw looked identical.
         var reloadResult = new TextBlock
         {
             TextWrapping      = TextWrapping.Wrap,
@@ -1786,16 +1714,12 @@ internal sealed partial class SettingsWindow : Window
             {
                 if (_closed) return;
 
-                // THE point of this issue: only re-render the window from ConfigManager.Current when the
+                // THE point of issue #39: only re-render the window from ConfigManager.Current when the
                 // load actually succeeded. On a parse failure Current still holds the PREVIOUS config, so
-                // the old code's unconditional RefreshValuesFromConfig re-drew the user's stale values and
-                // presented them as what had just been read off disk — a surface asserting a state the app
-                // never confirmed. ShouldRebuildFromConfig is the gate; the dialog is the honest answer.
+                // an unconditional rebuild would present stale values as what had just been read off disk.
                 if (!ConfigLoadUi.ShouldRebuildFromConfig(outcome))
                 {
                     // No rebuild happened, so this TextBlock is still the live one — clear it directly.
-                    // Leaving a previous "Reloaded — 3 rules, 2 VMs" on screen next to a failed reload
-                    // would be the same lie in a smaller font.
                     _reloadResultMessage    = null;
                     reloadResult.Text       = string.Empty;
                     reloadResult.Visibility = Visibility.Collapsed;
@@ -1803,29 +1727,29 @@ internal sealed partial class SettingsWindow : Window
                     return;
                 }
 
-                // Set immediately before the rebuild that renders it, and cleared by that rebuild's own
-                // caller for every OTHER path — see RefreshValuesFromConfig. The message is a claim about
-                // a disk read that just happened, so only the code that just did one may leave it set.
+                // Set immediately before the rebuild that renders it, and cleared by RefreshValuesFromConfig
+                // for every OTHER path: the message is a claim about a disk read that just happened.
                 _reloadResultMessage = ConfigLoadUi.SuccessMessage(outcome);
                 RefreshValuesFromConfig(keepReloadResult: true);   // rebuilds this section, which renders it
             });
         });
 
         buttons.Children.Add(openConfig);
-        buttons.Children.Add(openLog);
         buttons.Children.Add(reload);
         buttons.Children.Add(reloadResult);
+        configuration.Children.Add(SettingRow(
+            "Settings file",
+            "Open config.json, or read it again from disk.",
+            buttons,
+            VmTransferRules.Bullets(
+                "Reading it again is for a change made outside the app.",
+                "A file that cannot be read is reported and changes nothing.",
+                "The settings already loaded stay active.")));
 
-        panel.Children.Add(SettingRow(
-            "Config & logs",
-            "Open the raw config.json, open any of the app's log files (switcher, VM power, UI, remote control) or the logs folder, "
-            + "or re-read config.json from disk after an out-of-band edit. A reload that can't parse the file says "
-            + "so and changes nothing — the settings already loaded stay active.",
-            buttons));
-
-        // ── The network tools (issue #34) ──
+        // ── Network tools (issue #34) ──
         // "Re-check network now" is ALSO a tray quick command — a convenience copy there, per the policy
         // that this window is the complete surface. "Repair host networking" is here ONLY.
+        var tools = new StackPanel { Spacing = 10 };
         var networkButtons = new ControlStrip();
 
         var recheckBtn = new Button { Content = "Re-check network now" };
@@ -1837,56 +1761,149 @@ internal sealed partial class SettingsWindow : Window
         networkButtons.Children.Add(recheckBtn);
         networkButtons.Children.Add(repairBtn);
 
-        panel.Children.Add(SettingRow(
-            "Network",
-            // The recorded trade-off of moving Repair off the tray (issue #34): the automatic pass runs
-            // once, ~15 s after startup, so a mid-session dock cycle needs this button. Naming the exact
-            // symptom is what makes it findable at the moment it is needed — which is the moment the
-            // user's wired connection has just vanished.
-            "Re-evaluate the rules against the current network and report the result, or repair the host's "
-            + "own networking when the host is offline but the VM is online (a duplicate host adapter left "
-            + "behind by a dock cycle). Neither changes any setting.",
-            networkButtons));
+        // The recorded trade-off of moving Repair off the tray (issue #34): the automatic pass runs once,
+        // ~15 s after startup, so a mid-session dock cycle needs this button. Naming the exact symptom is
+        // what makes it findable at the moment the wired connection has just vanished.
+        tools.Children.Add(SettingRow(
+            "Re-check or repair",
+            "Neither changes a setting.",
+            networkButtons,
+            VmTransferRules.Bullets(
+                "Re-check applies the rules to the current network and reports the result.",
+                "Repair is for a host that is offline while its VM is online.",
+                "The cause is a duplicate host adapter left behind by a dock cycle.")));
 
-        var updateBtn = new Button { Content = "Check for updates" };
-        updateBtn.Click += (_, _) => _ = CheckForUpdatesAsync();
-        panel.Children.Add(SettingRow(
-            "Updates",
-            "Check GitHub for a newer release.",
-            updateBtn));
-
-        return panel;
+        return
+        [
+            Group(tab, SettingsLayout.Logging, "\uE8A5", "How much the app writes to its log files.", null, logging),
+            Group(tab, SettingsLayout.Configuration, "\uE713", "The file that holds the settings.", null, configuration),
+            Group(tab, SettingsLayout.NetworkTools, "\uE968", "Check the network now, or repair the host's networking.", null, tools),
+        ];
     }
 
-    private async Task CheckForUpdatesAsync()
+    private void OnLogLevelChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_updating || _logLevelCombo is null || _logLevelCombo.SelectedIndex < 0) return;
+        var level = SettingsOptions.IndexToLogLevel(_logLevelCombo.SelectedIndex);
+        Task.Run(() =>
+        {
+            try { _config.UpdateLogLevel(level); }
+            catch (Exception ex)
+            {
+                _ui.TryEnqueue(() =>
+                {
+                    if (_closed) return;
+                    NativeMethods.Warn(
+                        $"Could not save the log level:\n\n{ex.Message}", AppInfo.Name);
+                });
+            }
+        });
+    }
+
+    private async Task CheckForUpdatesAsync(BrandBracketButton button)
+    {
+        if (button.State == BrandBracketButtonState.Busy) return;
+        button.Label = "Checking…";
+        button.State = BrandBracketButtonState.Busy;
         // No owner window is passed: the update window centres itself on the monitor under the cursor
         // and stays on top. The manual flow must stay on the thread that owns this app's windows.
         try { await _update.RunManualAsync(); }
         catch (Exception ex) { AppInfo.AppendCrashLogLine("SettingsWindow", $"CheckForUpdates: {ex}"); }
+        finally
+        {
+            button.State = BrandBracketButtonState.Rest;
+            button.Label = CheckForUpdatesLabel;
+        }
     }
+
+    private const string CheckForUpdatesLabel = "Check for updates";
 
     // ── About ──────────────────────────────────────────────────────────────────────
 
     private UIElement BuildAboutSection()
     {
-        var panel = Section("About");
+        var panel = SettingsStyle.Section(SettingsLayout.About.Title, "\uE946", "", null);
 
-        // Embed the shared About *content* inline rather than a button that opens a second window.
-        // BrandAboutControl (issue #19) is a hostable UserControl built for exactly this — it renders
-        // the brand header, description, the three link buttons and the external-libraries credits, and
-        // owns no window chrome. Wrapping it in the standard Card sets it apart as its own panel without
-        // being a separate dialog. The About window's one extra affordance — "Check for updates" — isn't
-        // lost: it already has its own row in the Maintenance → Updates card above.
+        // The shared About content inline (issue #19): BrandAboutControl is a hostable UserControl that
+        // renders the brand header, description, link buttons and external-libraries credits, and owns no
+        // window chrome. The card sets it apart as its own panel without being a separate dialog.
         var about = new BrandAboutControl
         {
             HorizontalAlignment = HorizontalAlignment.Left,
             MaxWidth            = 520,
         };
         about.SetInfo(AppAbout.CreateInfo());
-        panel.Children.Add(Card(about));
 
+        var check = new BrandBracketButton { HorizontalAlignment = HorizontalAlignment.Center, Label = CheckForUpdatesLabel };
+        check.Click += (_, _) => _ = CheckForUpdatesAsync(check);
+
+        // Cards keep the About box's own width, with the two update controls centred under it.
+        var column = new StackPanel { Spacing = 14, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        column.Children.Add(Card(about));
+        column.Children.Add(check);
+        column.Children.Add(BuildAutoUpdateButton());
+        panel.Children.Add(column);
         return panel;
+    }
+
+    /// <summary>
+    /// The automatic-install switch as a button in the look of the About box's own buttons: its text states
+    /// the setting, and pressing it turns the setting over. Off unless switched on, and off is what an
+    /// absent setting means: with it off nothing is even checked in the background.
+    /// </summary>
+    private UIElement BuildAutoUpdateButton()
+    {
+        _autoUpdateOn     = _config.Current.InstallUpdatesAutomatically;
+        _autoUpdateButton = new Button();
+        ShowAutoUpdate();
+        _autoUpdateButton.Click += OnAutoUpdateClicked;
+
+        var line = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        line.Children.Add(_autoUpdateButton);
+        line.Children.Add(InfoButton.Create(VmTransferRules.Bullets(
+            "A new version downloads and installs without a question.",
+            "It waits for a locked screen, or ten minutes with no keyboard or mouse use.",
+            "The app closes and starts again to install, so anything open in it is lost.",
+            "Virtual machines keep running: Hyper-V holds them up, not this app.",
+            "Off: nothing is checked in the background. Use Check for updates instead.")));
+        return line;
+    }
+
+    private void ShowAutoUpdate()
+    {
+        if (_autoUpdateButton is null) return;
+        var text = $"Install updates automatically: {(_autoUpdateOn ? "On" : "Off")}";
+        _autoUpdateButton.Content = text;
+        AutomationProperties.SetName(_autoUpdateButton, text);
+    }
+
+    /// <summary>
+    /// Saves the automatic-install setting turned over. The save raises a config reload, which is where the
+    /// update component's policy is started or stopped, so the setting takes effect at once.
+    /// </summary>
+    private void OnAutoUpdateClicked(object sender, RoutedEventArgs e)
+    {
+        var enabled = !_autoUpdateOn;
+        _autoUpdateOn = enabled;
+        ShowAutoUpdate();
+        Task.Run(() =>
+        {
+            try { _config.UpdateInstallUpdatesAutomatically(enabled); }
+            catch (Exception ex)
+            {
+                _ui.TryEnqueue(() =>
+                {
+                    if (_closed) return;
+                    _autoUpdateOn = !enabled;   // the stored setting did not change
+                    ShowAutoUpdate();
+                    NativeMethods.Warn(
+                        $"Could not save the automatic update setting:\n\n{ex.Message}", AppInfo.Name);
+                });
+            }
+        });
     }
 
     /// <summary>
@@ -1904,7 +1921,7 @@ internal sealed partial class SettingsWindow : Window
     ///
     /// <para>It defaults to false because that message is a claim about a read that happened, and the
     /// other callers of this method — adding a VM, stopping managing one, adding the current network —
-    /// perform no read at all. They rebuild the Maintenance section too, which re-rendered a leftover
+    /// perform no read at all. They rebuild the App diagnostics section too, which re-rendered a leftover
     /// "Reloaded — 3 rules, 2 VMs" verbatim: a line asserting a disk read-back that never took place,
     /// with counts that are now simply wrong (the VM just added is not in them). The failure path already
     /// cleared it for exactly this reason; the success path never did, so the staleness only appeared
@@ -1966,17 +1983,13 @@ internal sealed partial class SettingsWindow : Window
                                                       int index) =>
         index >= 0 && index < options.Count ? options[index].Value : null;
 
-    private static StackPanel Section(string title)
+    /// <summary>A group of a tab: closed or open as the person left it, otherwise open only for the main group.</summary>
+    private Expander Group(string tabTag, SettingsLayout.Group group, string glyph, string text, string? help, StackPanel body,
+        bool openNow = false)
     {
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock
-        {
-            Text       = title,
-            FontSize   = 20,
-            FontWeight = FontWeights.SemiBold,
-            Margin     = new Thickness(0, 0, 0, 4),
-        });
-        return panel;
+        var step = SettingsLayout.Tabs.First(t => t.Tag == tabTag).Groups.ToList().IndexOf(group);
+        return SettingsStyle.Collapsible(group.Title, glyph, text, help, step, openNow || _expansion.IsExpanded(tabTag, group),
+            open => _expansion.Set(tabTag, group, open), body);
     }
 
     private static TextBlock Description(string text) => new()
@@ -2005,8 +2018,8 @@ internal sealed partial class SettingsWindow : Window
     /// <see cref="SettingRowPanel"/>, which owns that decision).  Child order is load-bearing: the panel
     /// arranges <c>Children[0]</c> as the text and <c>Children[1]</c> as the control.
     /// </summary>
-    private static Border SettingRow(string header, string? description, FrameworkElement control) =>
-        Card(Row(header, description, control));
+    private static Border SettingRow(string header, string? description, FrameworkElement control, string? help = null) =>
+        Card(Row(header, description, control, help));
 
     /// <summary>
     /// The row itself, without the surrounding card — so several settings can share one card while each
@@ -2014,15 +2027,24 @@ internal sealed partial class SettingsWindow : Window
     /// load-bearing: <see cref="SettingRowPanel"/> arranges <c>Children[0]</c> as the text and
     /// <c>Children[1]</c> as the control.
     /// </summary>
-    private static SettingRowPanel Row(string header, string? description, FrameworkElement control)
+    private static SettingRowPanel Row(string header, string? description, FrameworkElement control, string? help = null)
     {
         var left = new StackPanel { Spacing = 2 };
-        left.Children.Add(new TextBlock
+        var name = new TextBlock
         {
-            Text         = header,
-            FontSize     = 13,
-            TextWrapping = TextWrapping.Wrap,
-        });
+            Text              = header,
+            FontSize          = 13,
+            TextWrapping      = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (help is null) left.Children.Add(name);
+        else
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            line.Children.Add(name);
+            line.Children.Add(InfoButton.Create(help));
+            left.Children.Add(line);
+        }
         if (!string.IsNullOrEmpty(description))
             left.Children.Add(new TextBlock
             {

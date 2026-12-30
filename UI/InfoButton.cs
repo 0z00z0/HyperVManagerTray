@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using HyperVManagerTray.Helpers;
 
 namespace HyperVManagerTray.UI;
 
@@ -25,7 +26,7 @@ internal static class InfoButton
             Flyout = new Flyout
             {
                 // The weight is stated, because a flyout takes over that of the title it opens from.
-                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.NoWrap, FontWeight = FontWeights.Normal },
+                Content = new TextBlock { Text = InfoText.Fit(text), TextWrapping = TextWrapping.NoWrap, FontWeight = FontWeights.Normal },
                 FlyoutPresenterStyle      = wide,
                 ShouldConstrainToRootBounds = false,
             },

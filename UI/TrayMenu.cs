@@ -27,7 +27,7 @@ namespace HyperVManagerTray.UI;
 ///         away, is state-aware, shows progress and reports failures; a native Win32 menu can do none of
 ///         those, and its power copies needed a cache-warm dance ("Loading VMs…") to even render. Dropping
 ///         them removed the deepest nesting (VM Power ▶ VM ▶ verb) in one stroke.</item>
-///   <item><b>Repair host networking</b> → Settings → Maintenance: a recovery tool, not a quick command.</item>
+///   <item><b>Repair host networking</b> → Settings → App diagnostics: a recovery tool, not a quick command.</item>
 ///   <item><b>Add current network</b> → Settings → Network: it is configuration, and it belongs beside the
 ///         rules it creates. The live capture works identically from there.</item>
 /// </list>
@@ -126,7 +126,7 @@ internal sealed class TrayMenu
         // check now and reports the answer either way, including "you are up to date", which the badge
         // can never say (its absence is indistinguishable from "not checked yet").
         //
-        // Settings → Maintenance → Updates keeps its own row; that is #34's Settings-is-the-superset
+        // Settings → About keeps its own Check for updates; that is #34's Settings-is-the-superset
         // rule working as intended, not a duplicate. All three routes call the one flow below.
         Add("Check for updates", () => _ = CheckForUpdatesAsync());
         Flyout.Items.Add(_startupItem);
